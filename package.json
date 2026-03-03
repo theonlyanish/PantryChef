@@ -1,0 +1,32 @@
+{
+  "name": "pantry-chef",
+  "version": "0.1.0",
+  "description": "Personal kitchen intelligence app - pantry tracking, AI recipe generation, recipe library",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "npm install && cd client && npm install && cd ../server && npm install",
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "node server/index.js",
+    "dev:client": "cd client && npm run dev",
+    "build": "npm run build:client",
+    "build:client": "cd client && npm run build",
+    "start": "node server/index.js",
+    "electron": "electron .",
+    "electron:dev": "concurrently \"npm run dev:server\" \"wait-on http://localhost:5173 && electron .\"",
+    "db:init": "node server/db/init.js",
+    "db:migrate": "node server/db/migrate.js",
+    "test": "cd server && npm test"
+  },
+  "dependencies": {
+    "concurrently": "^9.1.0",
+    "electron": "^33.2.0",
+    "wait-on": "^8.0.1"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": ["pantry", "recipes", "kitchen", "ai", "claude"],
+  "author": "",
+  "license": "MIT"
+}
