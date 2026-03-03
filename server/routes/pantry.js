@@ -1,0 +1,461 @@
+/**
+ * Pantry & Inventory API routes
+ * PRD v2 Phase 2: batch-aware pantry with quick-add and expiry intelligence
+ */
+import { randomUUID } from 'crypto';
+import { Router } from 'express';
+import { db } from '../db/index.js';
+import {
+  amountToQuantityLevel,
+  categoryIdToTier,
+  daysUntil,
+  deriveStockStatus,
+  expiryUrgency,
+  quantityLevelToAmount,
+  tierToCategoryName,
+  tierToDefaultLocation
+} from '../lib/pantry.js';
+import { normalizeCanonical } from '../db/migrate_v2.js';
+import { normalizeUcum } from '../lib/ucum.js';
+
+const router = Router();
+
+const CATEGORY_ROWS = [
+  { id: 1, name: 'pantry_staples', description: 'Always on hand pantry items' },
+  { id: 2, name: 'fridge_regulars', description: 'Common refrigerated items' },
+  { id: 3, name: 'occasional_buys', description: 'Occasional market items' },
+  { id: 4, name: 'rare_special', description: 'Rare or specialty ingredients' }
+];
+
+function ensureFoodItem(name, tier = 'staple', notes = null) {
+  const canonical = normalizeCanonical(name);
+  const existing = db.prepare('SELECT id FROM food_item WHERE canonical_name = ?').get(canonical);
+  if (existing?.id) {
+    if (notes) {
+      db.prepare('UPDATE food_item SET notes = COALESCE(?, notes), updated_at = datetime(\'now\') WHERE id = ?')
+        .run(notes, existing.id);
+    }
+    return existing.id;
+  }
+
+  const id = randomUUID();
+  db.prepare(`
+    INSERT INTO food_item (id, name, canonical_name, category, default_unit_ucum, tier, notes, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+  `).run(id, name, canonical, tierToCategoryName(tier), '{count}', tier, notes);
+  return id;
+}
+
+function serializeItemRow(row) {
+  const totalQuantity = Number(row.total_quantity || 0);
+  const status = deriveStockStatus(totalQuantity);
+  const quantityLevel = amountToQuantityLevel(totalQuantity);
+  const days = daysUntil(row.nearest_expiry);
+  return {
+    id: row.id,
+    name: row.name,
+    tier: row.tier,
+    status,
+    quantity_level: quantityLevel,
+    total_quantity: totalQuantity,
+    unit_ucum: row.unit_ucum || '{count}',
+    category_name: tierToCategoryName(row.tier),
+    expiry_date: row.nearest_expiry || null,
+    expiry_days: days,
+    expiry_urgency: expiryUrgency(days),
+    notes: row.notes,
+    updated_at: row.updated_at
+  };
+}
+
+// GET /api/pantry/items - backward-compatible inventory list
+router.get('/items', (req, res) => {
+  try {
+    const { status, category } = req.query;
+    const rows = db.prepare(`
+      SELECT
+        fi.id,
+        fi.name,
+        fi.tier,
+        fi.notes,
+        fi.updated_at,
+        SUM(CASE WHEN ib.archived = 0 THEN ib.quantity ELSE 0 END) AS total_quantity,
+        MAX(CASE WHEN ib.archived = 0 THEN ib.unit_ucum ELSE NULL END) AS unit_ucum,
+        MIN(CASE WHEN ib.archived = 0 AND ib.expiry_date IS NOT NULL THEN ib.expiry_date END) AS nearest_expiry
+      FROM food_item fi
+      LEFT JOIN inventory_batch ib ON ib.food_item_id = fi.id
+      GROUP BY fi.id
+      ORDER BY fi.updated_at DESC
+    `).all();
+
+    let items = rows.map(serializeItemRow);
+    if (status) items = items.filter((item) => item.status === status);
+    if (category) {
+      const categoryTier = categoryIdToTier(Number(category));
+      items = items.filter((item) => item.tier === categoryTier);
+    }
+
+    res.json(items);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/pantry/items - backward-compatible add
+router.post('/items', (req, res) => {
+  try {
+    const {
+      name,
+      category_id = 1,
+      status = 'in_stock',
+      quantity_level = 'some',
+      expiry_date = null,
+      notes = null
+    } = req.body;
+
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ error: 'name is required' });
+    }
+
+    const tier = categoryIdToTier(category_id);
+    const location = tierToDefaultLocation(tier);
+    const foodItemId = ensureFoodItem(String(name).trim(), tier, notes);
+    const quantity = quantityLevelToAmount(quantity_level, status);
+
+    db.prepare(`
+      INSERT INTO inventory_batch (
+        id, food_item_id, location, sub_location, quantity, unit_ucum, state,
+        purchase_date, expiry_date, expiry_confidence, last_purchased_date, source, archived, created_at, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+    `).run(
+      randomUUID(),
+      foodItemId,
+      location,
+      null,
+      quantity,
+      '{count}',
+      status === 'running_low' ? 'opened' : 'unopened',
+      null,
+      expiry_date,
+      expiry_date ? 80 : 0,
+      null,
+      'manual',
+      0
+    );
+
+    res.status(201).json({ id: foodItemId, name, status });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/pantry/items/:id - backward-compatible update
+router.patch('/items/:id', (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, quantity_level, expiry_date, notes, tier } = req.body;
+
+    const item = db.prepare('SELECT id FROM food_item WHERE id = ?').get(id);
+    if (!item) return res.status(404).json({ error: 'Item not found' });
+
+    db.prepare(`
+      UPDATE food_item
+      SET notes = COALESCE(?, notes),
+          tier = COALESCE(?, tier),
+          updated_at = datetime('now')
+      WHERE id = ?
+    `).run(notes ?? null, tier ?? null, id);
+
+    const latestBatch = db.prepare(`
+      SELECT id, quantity
+      FROM inventory_batch
+      WHERE food_item_id = ? AND archived = 0
+      ORDER BY updated_at DESC, created_at DESC
+      LIMIT 1
+    `).get(id);
+
+    if (!latestBatch) {
+      db.prepare(`
+        INSERT INTO inventory_batch (
+          id, food_item_id, location, sub_location, quantity, unit_ucum, state, expiry_date,
+          expiry_confidence, source, archived, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+      `).run(
+        randomUUID(),
+        id,
+        tierToDefaultLocation(tier || 'staple'),
+        null,
+        quantityLevelToAmount(quantity_level || 'some', status || 'in_stock'),
+        '{count}',
+        status === 'running_low' ? 'opened' : 'unopened',
+        expiry_date || null,
+        expiry_date ? 80 : 0,
+        'manual',
+        0
+      );
+    } else {
+      let nextQuantity = latestBatch.quantity;
+      if (status === 'out_of_stock') {
+        nextQuantity = 0;
+      } else if (quantity_level) {
+        nextQuantity = quantityLevelToAmount(quantity_level, status || 'in_stock');
+      }
+
+      db.prepare(`
+        UPDATE inventory_batch
+        SET quantity = ?,
+            state = COALESCE(?, state),
+            expiry_date = ?,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(
+        nextQuantity,
+        status === 'running_low' ? 'opened' : null,
+        expiry_date ?? null,
+        latestBatch.id
+      );
+    }
+
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/pantry/items/:id - archive all batches
+router.delete('/items/:id', (req, res) => {
+  try {
+    const result = db.prepare(`
+      UPDATE inventory_batch
+      SET archived = 1, updated_at = datetime('now')
+      WHERE food_item_id = ?
+    `).run(req.params.id);
+    if (result.changes === 0) return res.status(404).json({ error: 'Item not found' });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/pantry/categories
+router.get('/categories', (req, res) => {
+  res.json(CATEGORY_ROWS);
+});
+
+// GET /api/pantry/batches
+router.get('/batches', (req, res) => {
+  try {
+    const { location, food_item_id } = req.query;
+    let sql = `
+      SELECT
+        ib.*,
+        fi.name AS food_item_name,
+        fi.tier
+      FROM inventory_batch ib
+      JOIN food_item fi ON fi.id = ib.food_item_id
+      WHERE ib.archived = 0
+    `;
+    const params = [];
+
+    if (location) {
+      sql += ' AND ib.location = ?';
+      params.push(location);
+    }
+    if (food_item_id) {
+      sql += ' AND ib.food_item_id = ?';
+      params.push(food_item_id);
+    }
+
+    sql += ' ORDER BY ib.expiry_date IS NULL, ib.expiry_date ASC, ib.updated_at DESC';
+    const rows = db.prepare(sql).all(...params);
+    const response = rows.map((row) => {
+      const days = daysUntil(row.expiry_date);
+      return {
+        ...row,
+        expiry_days: days,
+        expiry_urgency: expiryUrgency(days)
+      };
+    });
+    res.json(response);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/pantry/batches
+router.post('/batches', (req, res) => {
+  try {
+    const {
+      food_item_id,
+      food_item_name,
+      tier = 'staple',
+      location,
+      sub_location = null,
+      quantity = 1,
+      unit_ucum = '{count}',
+      state = 'unopened',
+      purchase_date = null,
+      expiry_date = null,
+      expiry_confidence = 100,
+      source = 'manual',
+      notes = null
+    } = req.body;
+
+    const foodItemId = food_item_id || ensureFoodItem(food_item_name, tier, notes);
+    if (!foodItemId) {
+      return res.status(400).json({ error: 'food_item_id or food_item_name is required' });
+    }
+
+    const id = randomUUID();
+    db.prepare(`
+      INSERT INTO inventory_batch (
+        id, food_item_id, location, sub_location, quantity, unit_ucum, state,
+        purchase_date, expiry_date, expiry_confidence, last_purchased_date, source, archived, created_at, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'))
+    `).run(
+      id,
+      foodItemId,
+      location || tierToDefaultLocation(tier),
+      sub_location,
+      Number(quantity) || 1,
+      normalizeUcum(unit_ucum),
+      state,
+      purchase_date,
+      expiry_date,
+      Number(expiry_confidence) || 100,
+      purchase_date,
+      source
+    );
+
+    res.status(201).json({ id, food_item_id: foodItemId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/pantry/batches/:id
+router.patch('/batches/:id', (req, res) => {
+  try {
+    const existing = db.prepare('SELECT id FROM inventory_batch WHERE id = ?').get(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Batch not found' });
+
+    const {
+      location,
+      sub_location,
+      quantity,
+      unit_ucum,
+      state,
+      purchase_date,
+      expiry_date,
+      expiry_confidence,
+      archived
+    } = req.body;
+
+    db.prepare(`
+      UPDATE inventory_batch
+      SET location = COALESCE(?, location),
+          sub_location = COALESCE(?, sub_location),
+          quantity = COALESCE(?, quantity),
+          unit_ucum = COALESCE(?, unit_ucum),
+          state = COALESCE(?, state),
+          purchase_date = COALESCE(?, purchase_date),
+          expiry_date = ?,
+          expiry_confidence = COALESCE(?, expiry_confidence),
+          archived = COALESCE(?, archived),
+          updated_at = datetime('now')
+      WHERE id = ?
+    `).run(
+      location ?? null,
+      sub_location ?? null,
+      quantity != null ? Number(quantity) : null,
+      unit_ucum ? normalizeUcum(unit_ucum) : null,
+      state ?? null,
+      purchase_date ?? null,
+      expiry_date ?? null,
+      expiry_confidence != null ? Number(expiry_confidence) : null,
+      archived != null ? (archived ? 1 : 0) : null,
+      req.params.id
+    );
+
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/pantry/quick-add
+router.post('/quick-add', (req, res) => {
+  try {
+    const {
+      name,
+      tier = 'staple',
+      location,
+      quantity = 1,
+      unit_ucum = '{count}',
+      expiry_date = null
+    } = req.body;
+
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ error: 'name is required' });
+    }
+
+    const foodItemId = ensureFoodItem(String(name).trim(), tier, null);
+    const batchId = randomUUID();
+    db.prepare(`
+      INSERT INTO inventory_batch (
+        id, food_item_id, location, sub_location, quantity, unit_ucum, state,
+        purchase_date, expiry_date, expiry_confidence, source, archived, created_at, updated_at
+      )
+      VALUES (?, ?, ?, NULL, ?, ?, 'unopened', NULL, ?, ?, 'quick_add', 0, datetime('now'), datetime('now'))
+    `).run(
+      batchId,
+      foodItemId,
+      location || tierToDefaultLocation(tier),
+      Number(quantity) || 1,
+      normalizeUcum(unit_ucum),
+      expiry_date,
+      expiry_date ? 85 : 0
+    );
+
+    res.status(201).json({ id: batchId, food_item_id: foodItemId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/pantry/expiring-soon?days=7
+router.get('/expiring-soon', (req, res) => {
+  try {
+    const days = Math.max(1, Number(req.query.days) || 7);
+    const rows = db.prepare(`
+      SELECT
+        ib.*,
+        fi.name AS food_item_name
+      FROM inventory_batch ib
+      JOIN food_item fi ON fi.id = ib.food_item_id
+      WHERE ib.archived = 0
+        AND ib.expiry_date IS NOT NULL
+      ORDER BY ib.expiry_date ASC
+    `).all();
+
+    const filtered = rows
+      .map((row) => {
+        const expiryDays = daysUntil(row.expiry_date);
+        return {
+          ...row,
+          expiry_days: expiryDays,
+          expiry_urgency: expiryUrgency(expiryDays)
+        };
+      })
+      .filter((row) => row.expiry_days != null && row.expiry_days <= days);
+
+    res.json(filtered);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+export default router;

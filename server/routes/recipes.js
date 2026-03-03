@@ -1,0 +1,262 @@
+/**
+ * Recipe Library API routes
+ * PRD v2 Phase 2: normalized recipes, import, FTS search, cookability
+ */
+import { Router } from 'express';
+import { db } from '../db/index.js';
+import {
+  insertRecipeWithChildren,
+  loadRecipeDetails,
+  serializeRecipeSummary
+} from '../lib/recipes_store.js';
+import {
+  parseRecipeFromHtmlFallback,
+  parseRecipeFromJsonLd,
+  parseRecipeFromPaste
+} from '../lib/import_parsers.js';
+import { computeCookabilityForRecipe } from '../lib/cookability.js';
+
+const router = Router();
+
+function buildFtsQuery(raw) {
+  const tokens = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return '';
+  return tokens.map((t) => `${t}*`).join(' AND ');
+}
+
+function mapRecipeRowsWithCookability(rows) {
+  return rows.map((row) => {
+    const summary = serializeRecipeSummary(row);
+    const cookability = computeCookabilityForRecipe(db, row.id);
+    return {
+      ...summary,
+      coverage_percent: cookability?.coverage_percent ?? null,
+      final_score: cookability?.final_score ?? null
+    };
+  });
+}
+
+async function fetchHtml(url) {
+  const response = await fetch(url, {
+    headers: {
+      'User-Agent': 'PantryChef/0.2 (+local import)'
+    }
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to fetch URL: ${response.status}`);
+  }
+  return response.text();
+}
+
+// GET /api/recipes - list recipes (backward compatible)
+router.get('/', (req, res) => {
+  try {
+    const { q, favorite } = req.query;
+    let rows;
+    if (q) {
+      const ftsQuery = buildFtsQuery(q);
+      if (!ftsQuery) return res.json([]);
+      rows = db.prepare(`
+        SELECT DISTINCT r.*
+        FROM recipe_fts f
+        JOIN recipe r ON r.id = f.recipe_id
+        WHERE recipe_fts MATCH ?
+        ORDER BY r.updated_at DESC
+      `).all(ftsQuery);
+    } else {
+      rows = db.prepare('SELECT * FROM recipe ORDER BY updated_at DESC').all();
+    }
+
+    if (favorite === '1') {
+      rows = rows.filter((row) => row.is_favorite === 1);
+    }
+
+    res.json(mapRecipeRowsWithCookability(rows));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/recipes/search?q=...&diet=...&max_time=...
+router.get('/search', (req, res) => {
+  try {
+    const { q = '', max_time } = req.query;
+    let rows;
+
+    if (q) {
+      const ftsQuery = buildFtsQuery(q);
+      if (!ftsQuery) return res.json([]);
+      rows = db.prepare(`
+        SELECT DISTINCT r.*
+        FROM recipe_fts f
+        JOIN recipe r ON r.id = f.recipe_id
+        WHERE recipe_fts MATCH ?
+        ORDER BY bm25(recipe_fts), r.updated_at DESC
+      `).all(ftsQuery);
+    } else {
+      rows = db.prepare('SELECT * FROM recipe ORDER BY updated_at DESC').all();
+    }
+
+    if (max_time) {
+      const maxSeconds = Number(max_time) * 60;
+      rows = rows.filter((row) => !row.total_time_seconds || row.total_time_seconds <= maxSeconds);
+    }
+
+    // Dietary filtering can be implemented via tags in later iterations.
+    const result = mapRecipeRowsWithCookability(rows);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/recipes/import/url
+router.post('/import/url', async (req, res) => {
+  try {
+    const { url, save = false } = req.body;
+    if (!url) return res.status(400).json({ error: 'url is required' });
+
+    const html = await fetchHtml(url);
+    let parsed = parseRecipeFromJsonLd(html, url);
+    let warnings = [];
+
+    if (!parsed) {
+      parsed = parseRecipeFromHtmlFallback(html, url);
+      warnings = parsed?.warnings || [];
+    }
+
+    if (!parsed || !parsed.title || !parsed.ingredients?.length || !parsed.steps?.length) {
+      return res.status(422).json({
+        error: 'Could not extract a valid recipe from URL',
+        warnings: warnings.length ? warnings : ['No valid Recipe structure found in source URL']
+      });
+    }
+
+    if (!save) {
+      return res.json({ preview: parsed, warnings });
+    }
+
+    const id = insertRecipeWithChildren(db, {
+      ...parsed,
+      ai_generated: false
+    });
+    const recipe = loadRecipeDetails(db, id);
+    return res.status(201).json({ id, recipe, warnings });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/recipes/import/paste
+router.post('/import/paste', (req, res) => {
+  try {
+    const { text, save = false } = req.body;
+    if (!text) return res.status(400).json({ error: 'text is required' });
+
+    const parsed = parseRecipeFromPaste(text);
+    const warnings = parsed?.warnings || [];
+    if (!parsed || !parsed.title || !parsed.ingredients?.length || !parsed.steps?.length) {
+      return res.status(422).json({
+        error: 'Could not parse pasted recipe text',
+        warnings: warnings.length ? warnings : ['Parser could not detect ingredient and step sections']
+      });
+    }
+
+    if (!save) {
+      return res.json({ preview: parsed, warnings });
+    }
+
+    const id = insertRecipeWithChildren(db, parsed);
+    const recipe = loadRecipeDetails(db, id);
+    return res.status(201).json({ id, recipe, warnings });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/recipes/:id/cookability
+router.get('/:id/cookability', (req, res) => {
+  try {
+    const result = computeCookabilityForRecipe(db, req.params.id);
+    if (!result) return res.status(404).json({ error: 'Recipe not found' });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/recipes/:id
+router.get('/:id', (req, res) => {
+  try {
+    const recipe = loadRecipeDetails(db, req.params.id);
+    if (!recipe) return res.status(404).json({ error: 'Recipe not found' });
+    res.json(recipe);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/recipes - save recipe (manual, import, or AI draft)
+router.post('/', (req, res) => {
+  try {
+    const payload = req.body || {};
+    if (!payload.title || !String(payload.title).trim()) {
+      return res.status(400).json({ error: 'title is required' });
+    }
+
+    const id = insertRecipeWithChildren(db, payload);
+    const recipe = loadRecipeDetails(db, id);
+    res.status(201).json({ id, recipe });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/recipes/:id - update recipe fields/favorite
+router.patch('/:id', (req, res) => {
+  try {
+    const current = db.prepare('SELECT id FROM recipe WHERE id = ?').get(req.params.id);
+    if (!current) return res.status(404).json({ error: 'Recipe not found' });
+
+    const { title, notes, description, difficulty, servings, is_favorite } = req.body;
+    db.prepare(`
+      UPDATE recipe
+      SET title = COALESCE(?, title),
+          notes = COALESCE(?, notes),
+          difficulty = COALESCE(?, difficulty),
+          servings = COALESCE(?, servings),
+          is_favorite = COALESCE(?, is_favorite),
+          updated_at = datetime('now')
+      WHERE id = ?
+    `).run(
+      title ?? null,
+      notes ?? description ?? null,
+      difficulty ?? null,
+      servings ?? null,
+      is_favorite != null ? (is_favorite ? 1 : 0) : null,
+      req.params.id
+    );
+
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/recipes/:id
+router.delete('/:id', (req, res) => {
+  try {
+    const result = db.prepare('DELETE FROM recipe WHERE id = ?').run(req.params.id);
+    if (result.changes === 0) return res.status(404).json({ error: 'Recipe not found' });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+export default router;

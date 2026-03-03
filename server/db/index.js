@@ -1,0 +1,65 @@
+/**
+ * Database connection for PantryChef
+ * Native SQLite using Node's built-in node:sqlite module.
+ */
+import { DatabaseSync } from 'node:sqlite';
+import { existsSync, mkdirSync, readFileSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+import { runV2Migration } from './migrate_v2.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const dbPath = process.env.DATABASE_PATH || join(process.cwd(), 'data', 'pantry.sqlite');
+const schemaPath = join(__dirname, 'schema.sql');
+
+const dataDir = dirname(dbPath);
+if (!existsSync(dataDir)) {
+  mkdirSync(dataDir, { recursive: true });
+}
+
+export let db = null;
+let initPromise = null;
+
+function applySchema(database) {
+  const schema = readFileSync(schemaPath, 'utf8');
+  database.exec(schema);
+}
+
+function configurePragmas(database) {
+  database.exec(`
+    PRAGMA foreign_keys = ON;
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    PRAGMA temp_store = MEMORY;
+  `);
+}
+
+export function runInTransaction(database, fn) {
+  database.exec('BEGIN IMMEDIATE;');
+  try {
+    const result = fn();
+    database.exec('COMMIT;');
+    return result;
+  } catch (err) {
+    database.exec('ROLLBACK;');
+    throw err;
+  }
+}
+
+export async function initDb() {
+  if (initPromise) return initPromise;
+
+  initPromise = Promise.resolve().then(() => {
+    const database = new DatabaseSync(dbPath);
+    configurePragmas(database);
+    applySchema(database);
+    runV2Migration(database);
+    db = database;
+    return db;
+  });
+
+  return initPromise;
+}
+
+export { applySchema, dbPath };
+export default db;
