@@ -11,6 +11,7 @@ import { initDb } from './db/index.js';
 import pantryRoutes from './routes/pantry.js';
 import recipeRoutes from './routes/recipes.js';
 import generateRoutes from './routes/generate.js';
+import externalRecipeRoutes from './routes/external_recipes.js';
 const PORT = process.env.PORT || 3000;
 
 const app = express();
@@ -24,6 +25,7 @@ await initDb();
 app.use('/api/pantry', pantryRoutes);
 app.use('/api/recipes', recipeRoutes);
 app.use('/api/generate', generateRoutes);
+app.use('/api/external', externalRecipeRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

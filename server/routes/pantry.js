@@ -20,6 +20,16 @@ import { normalizeUcum } from '../lib/ucum.js';
 
 const router = Router();
 
+router.use((req, res, next) => {
+  console.log('[PantryRoute] REQUEST', {
+    method: req.method,
+    path: req.originalUrl,
+    query: req.query,
+    body: req.body
+  });
+  next();
+});
+
 const CATEGORY_ROWS = [
   { id: 1, name: 'pantry_staples', description: 'Always on hand pantry items' },
   { id: 2, name: 'fridge_regulars', description: 'Common refrigerated items' },
@@ -31,6 +41,7 @@ function ensureFoodItem(name, tier = 'staple', notes = null) {
   const canonical = normalizeCanonical(name);
   const existing = db.prepare('SELECT id FROM food_item WHERE canonical_name = ?').get(canonical);
   if (existing?.id) {
+    console.log('[PantryRoute] ensureFoodItem existing', { name, canonical, id: existing.id });
     if (notes) {
       db.prepare('UPDATE food_item SET notes = COALESCE(?, notes), updated_at = datetime(\'now\') WHERE id = ?')
         .run(notes, existing.id);
@@ -43,6 +54,7 @@ function ensureFoodItem(name, tier = 'staple', notes = null) {
     INSERT INTO food_item (id, name, canonical_name, category, default_unit_ucum, tier, notes, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
   `).run(id, name, canonical, tierToCategoryName(tier), '{count}', tier, notes);
+  console.log('[PantryRoute] ensureFoodItem created', { name, canonical, id, tier });
   return id;
 }
 
@@ -95,8 +107,10 @@ router.get('/items', (req, res) => {
       items = items.filter((item) => item.tier === categoryTier);
     }
 
+    console.log('[PantryRoute] items response', { count: items.length });
     res.json(items);
   } catch (err) {
+    console.error('[PantryRoute] items error', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -278,8 +292,10 @@ router.get('/batches', (req, res) => {
         expiry_urgency: expiryUrgency(days)
       };
     });
+    console.log('[PantryRoute] batches response', { count: response.length });
     res.json(response);
   } catch (err) {
+    console.error('[PantryRoute] batches error', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -399,6 +415,7 @@ router.post('/quick-add', (req, res) => {
     } = req.body;
 
     if (!name || !String(name).trim()) {
+      console.warn('[PantryRoute] quick-add validation failed: missing name');
       return res.status(400).json({ error: 'name is required' });
     }
 
@@ -420,8 +437,19 @@ router.post('/quick-add', (req, res) => {
       expiry_date ? 85 : 0
     );
 
+    console.log('[PantryRoute] quick-add inserted', {
+      batchId,
+      foodItemId,
+      name: String(name).trim(),
+      tier,
+      location: location || tierToDefaultLocation(tier),
+      quantity: Number(quantity) || 1,
+      unit_ucum: normalizeUcum(unit_ucum),
+      expiry_date
+    });
     res.status(201).json({ id: batchId, food_item_id: foodItemId });
   } catch (err) {
+    console.error('[PantryRoute] quick-add error', err);
     res.status(500).json({ error: err.message });
   }
 });

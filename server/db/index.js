@@ -50,10 +50,12 @@ export async function initDb() {
   if (initPromise) return initPromise;
 
   initPromise = Promise.resolve().then(() => {
+    console.log('[DB] Opening SQLite database', { dbPath });
     const database = new DatabaseSync(dbPath);
     configurePragmas(database);
     applySchema(database);
     runV2Migration(database);
+    console.log('[DB] Database ready');
     db = database;
     return db;
   });
