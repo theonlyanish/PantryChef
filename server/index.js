@@ -41,7 +41,23 @@ if (existsSync(clientBuild)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`PantryChef server running at http://localhost:${PORT}`);
-  console.log(`API: http://localhost:${PORT}/api`);
-});
+function startServer(port, retries = 3) {
+  const server = app.listen(port, () => {
+    console.log(`PantryChef server running at http://localhost:${port}`);
+    console.log(`API: http://localhost:${port}/api`);
+  });
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE' && retries > 0) {
+      const next = port + 1;
+      console.warn(`Port ${port} in use, trying ${next}...`);
+      server.close();
+      startServer(next, retries - 1);
+    } else {
+      console.error('Server failed to start:', err.message);
+      process.exit(1);
+    }
+  });
+}
+
+startServer(Number(PORT));

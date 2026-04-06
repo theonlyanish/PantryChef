@@ -94,7 +94,14 @@ Do not include markdown.`;
 
   const raw = message.content?.[0]?.text || '[]';
   const cleaned = cleanModelJson(raw);
-  const parsed = JSON.parse(cleaned);
+  let parsed;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch (parseErr) {
+    const err = new Error('Claude returned invalid JSON. Please try again.');
+    err.statusCode = 422;
+    throw err;
+  }
   return Array.isArray(parsed) ? parsed : [];
 }
 
