@@ -5,6 +5,24 @@
 @layer base {
   :root {
     color-scheme: light;
+    --app-bg: #f4f1ea;
+    --surface-0: rgba(255, 255, 255, 0.86);
+    --surface-1: rgba(240, 253, 250, 0.9);
+    --surface-2: rgba(248, 250, 252, 0.92);
+    --border-soft: rgba(148, 163, 184, 0.22);
+    --text-strong: #0f172a;
+    --text-muted: #475569;
+    --shadow-soft: 0 22px 60px rgba(15, 23, 42, 0.08);
+    --shadow-strong: 0 28px 90px rgba(15, 23, 42, 0.16);
+    --font-ui: "Segoe UI", "Aptos", "Helvetica Neue", sans-serif;
+    --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    overflow-x: hidden;
   }
 
   * {
@@ -12,7 +30,73 @@
   }
 
   body {
-    @apply bg-slate-50 text-slate-700 antialiased;
-    background-image: radial-gradient(circle at top right, #ccfbf1 0, #f8fafc 45%);
+    @apply text-slate-700 antialiased;
+    font-family: var(--font-ui);
+    background:
+      radial-gradient(circle at top left, rgba(13, 148, 136, 0.18), transparent 34%),
+      radial-gradient(circle at top right, rgba(245, 158, 11, 0.16), transparent 28%),
+      linear-gradient(180deg, #fcfcf9 0%, var(--app-bg) 56%, #eef2f7 100%);
+    color: var(--text-muted);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    color: var(--text-strong);
+    font-family: var(--font-display);
+    letter-spacing: -0.035em;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+}
+
+@layer components {
+  .workspace-panel {
+    @apply rounded-[32px] border backdrop-blur-xl;
+    border-color: var(--border-soft);
+    background: var(--surface-0);
+    box-shadow: var(--shadow-soft);
+  }
+
+  .workspace-panel-soft {
+    @apply rounded-[32px] border backdrop-blur-xl;
+    border-color: var(--border-soft);
+    background: var(--surface-2);
+    box-shadow: var(--shadow-soft);
+  }
+
+  .workspace-panel-strong {
+    @apply rounded-[36px] text-white;
+    box-shadow: var(--shadow-strong);
+    background:
+      radial-gradient(circle at top right, rgba(245, 158, 11, 0.24), transparent 28%),
+      linear-gradient(145deg, #0f172a 0%, #134e4a 48%, #0f766e 100%);
+  }
+
+  .section-kicker {
+    @apply text-[11px] font-black uppercase tracking-[0.28em] text-slate-400;
+  }
+
+  .field-shell {
+    @apply rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition-all;
+  }
+
+  .field-shell:focus {
+    @apply border-teal-500 ring-4 ring-teal-100;
+  }
+
+  .nav-surface {
+    @apply border backdrop-blur-xl;
+    border-color: rgba(255, 255, 255, 0.7);
+    background: rgba(255, 255, 255, 0.84);
+    box-shadow: var(--shadow-soft);
   }
 }
