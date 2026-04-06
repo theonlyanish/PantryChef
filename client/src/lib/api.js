@@ -213,3 +213,115 @@ export async function fetchExpiringSoon(days = 7) {
   if (!res.ok) throw new Error('Failed to fetch expiring items');
   return res.json();
 }
+
+// --- Autosuggest ---
+export async function fetchSuggestions(query) {
+  if (!query || query.trim().length < 1) return [];
+  const res = await fetch(`${API_BASE}/pantry/suggest?q=${encodeURIComponent(query.trim())}`);
+  if (!res.ok) return [];
+  return res.json();
+}
+
+// --- Shopping List ---
+export async function fetchShoppingList() {
+  const res = await fetch(`${API_BASE}/shopping`);
+  if (!res.ok) throw new Error('Failed to fetch shopping list');
+  return res.json();
+}
+
+export async function addShoppingItem(item) {
+  const res = await fetch(`${API_BASE}/shopping`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(item)
+  });
+  if (!res.ok) throw new Error('Failed to add shopping item');
+  return res.json();
+}
+
+export async function addShoppingFromRecipe(recipeId) {
+  const res = await fetch(`${API_BASE}/shopping/from-recipe/${recipeId}`, { method: 'POST' });
+  if (!res.ok) throw new Error('Failed to generate shopping list from recipe');
+  return res.json();
+}
+
+export async function updateShoppingItem(id, updates) {
+  const res = await fetch(`${API_BASE}/shopping/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates)
+  });
+  if (!res.ok) throw new Error('Failed to update shopping item');
+  return res.json();
+}
+
+export async function markBought(id) {
+  const res = await fetch(`${API_BASE}/shopping/${id}/bought`, { method: 'POST' });
+  if (!res.ok) throw new Error('Failed to mark as bought');
+  return res.json();
+}
+
+export async function deleteShoppingItem(id) {
+  const res = await fetch(`${API_BASE}/shopping/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error('Failed to delete shopping item');
+  return res.json();
+}
+
+export async function clearCheckedItems() {
+  const res = await fetch(`${API_BASE}/shopping`, { method: 'DELETE' });
+  if (!res.ok) throw new Error('Failed to clear checked items');
+  return res.json();
+}
+
+// --- Preferences ---
+export async function fetchPreferences(type = '') {
+  const url = type ? `${API_BASE}/preferences?type=${type}` : `${API_BASE}/preferences`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Failed to fetch preferences');
+  return res.json();
+}
+
+export async function addPreference(preference) {
+  const res = await fetch(`${API_BASE}/preferences`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(preference)
+  });
+  if (!res.ok) throw new Error('Failed to add preference');
+  return res.json();
+}
+
+export async function deletePreference(id) {
+  const res = await fetch(`${API_BASE}/preferences/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error('Failed to delete preference');
+  return res.json();
+}
+
+export async function fetchExcludedIngredients() {
+  const res = await fetch(`${API_BASE}/preferences/excluded-ingredients`);
+  if (!res.ok) return [];
+  return res.json();
+}
+
+// --- Vision (Photo Scanner) ---
+export async function scanPhoto(imageBase64, mediaType = 'image/jpeg', location = 'fridge') {
+  const res = await fetch(`${API_BASE}/vision/scan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ image: imageBase64, media_type: mediaType, location })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Photo scan failed');
+  return data;
+}
+
+export async function scanAndAddPhoto(imageBase64, mediaType = 'image/jpeg', location = 'fridge') {
+  const res = await fetch(`${API_BASE}/vision/scan-and-add`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ image: imageBase64, media_type: mediaType, location })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Photo scan and add failed');
+  return data;
+}

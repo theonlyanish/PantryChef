@@ -454,6 +454,38 @@ router.post('/quick-add', (req, res) => {
   }
 });
 
+// GET /api/pantry/suggest?q=... - autosuggest food item names
+router.get('/suggest', (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim().toLowerCase();
+    if (q.length < 1) return res.json([]);
+
+    const rows = db.prepare(`
+      SELECT DISTINCT fi.id, fi.name, fi.canonical_name, fi.tier,
+        CASE
+          WHEN fi.canonical_name = ? THEN 100
+          WHEN fi.canonical_name LIKE ? THEN 80
+          WHEN fi.canonical_name LIKE ? THEN 60
+          ELSE 40
+        END AS relevance
+      FROM food_item fi
+      WHERE fi.canonical_name LIKE ?
+      ORDER BY relevance DESC, fi.name ASC
+      LIMIT 12
+    `).all(q, q + '%', '% ' + q + '%', '%' + q + '%');
+
+    res.json(rows.map(row => ({
+      id: row.id,
+      name: row.name,
+      tier: row.tier,
+      relevance: row.relevance
+    })));
+  } catch (err) {
+    console.error('[PantryRoute] suggest error', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/pantry/expiring-soon?days=7
 router.get('/expiring-soon', (req, res) => {
   try {
