@@ -100,3 +100,48 @@
     box-shadow: var(--shadow-soft);
   }
 }
+
+@layer utilities {
+  /* Mobile responsiveness: tighter spacing on small screens */
+  @media (max-width: 640px) {
+    .workspace-panel,
+    .workspace-panel-soft {
+      @apply rounded-[20px];
+    }
+
+    .workspace-panel-strong {
+      @apply rounded-[24px];
+    }
+
+    h1 {
+      font-size: clamp(1.5rem, 6vw, 2.5rem);
+    }
+
+    h2 {
+      font-size: clamp(1.25rem, 5vw, 2rem);
+    }
+
+    .section-kicker {
+      font-size: 9px;
+    }
+
+    table {
+      font-size: 0.8rem;
+    }
+
+    table th,
+    table td {
+      @apply px-3 py-3;
+    }
+  }
+
+  /* Ensure touch targets are at least 44px on mobile */
+  @media (pointer: coarse) {
+    button,
+    a,
+    input,
+    select {
+      min-height: 44px;
+    }
+  }
+}

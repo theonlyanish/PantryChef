@@ -44,6 +44,19 @@ function cleanModelJson(text) {
     .trim();
 }
 
+function getUserPreferences() {
+  try {
+    const rows = db.prepare('SELECT * FROM user_preference ORDER BY created_at DESC').all();
+    const liked = rows.filter(r => r.preference_type === 'like_recipe').map(r => r.target_name).filter(Boolean);
+    const disliked = rows.filter(r => r.preference_type === 'dislike_recipe').map(r => r.target_name).filter(Boolean);
+    const excluded = rows.filter(r => r.preference_type === 'exclude_ingredient').map(r => r.target_name).filter(Boolean);
+    const preferred = rows.filter(r => r.preference_type === 'prefer_ingredient').map(r => r.target_name).filter(Boolean);
+    return { liked, disliked, excluded, preferred };
+  } catch {
+    return { liked: [], disliked: [], excluded: [], preferred: [] };
+  }
+}
+
 async function generateDraftRecipes(payload) {
   if (!anthropic.apiKey) {
     const err = new Error('Claude API key not configured. Set ANTHROPIC_API_KEY in .env');
@@ -52,6 +65,7 @@ async function generateDraftRecipes(payload) {
   }
 
   const pantryItems = getPantrySnapshot();
+  const prefs = getUserPreferences();
   const {
     mode = 'use_what_i_have',
     hero_ingredient = null,
@@ -59,6 +73,13 @@ async function generateDraftRecipes(payload) {
     servings = 2,
     excludes = []
   } = payload;
+
+  const allExcludes = [...new Set([...excludes, ...prefs.excluded])];
+
+  let prefsContext = '';
+  if (prefs.liked.length > 0) prefsContext += `\nUser enjoys recipes like: ${prefs.liked.slice(0, 5).join(', ')}. Suggest similar styles.`;
+  if (prefs.disliked.length > 0) prefsContext += `\nUser dislikes: ${prefs.disliked.slice(0, 5).join(', ')}. Avoid similar recipes.`;
+  if (prefs.preferred.length > 0) prefsContext += `\nUser prefers ingredients: ${prefs.preferred.join(', ')}.`;
 
   const systemPrompt = `You are PantryChef's recipe drafting assistant.
 Return JSON only: an array of 1-3 recipe drafts.
@@ -71,7 +92,7 @@ Each recipe must include:
 - ingredients (array of { raw_text, food_item_name, quantity, unit_ucum, optional })
 - steps (array of { text, timer_seconds })
 Prefer pantry ingredients and mark realistic quantities.
-Do not include markdown.`;
+Do not include markdown.${prefsContext}`;
 
   const message = await anthropic.messages.create({
     model: 'claude-sonnet-4-20250514',
@@ -86,7 +107,7 @@ Do not include markdown.`;
           hero_ingredient,
           filters,
           servings,
-          excludes
+          excludes: allExcludes
         })
       }
     ]

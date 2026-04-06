@@ -77,12 +77,12 @@ export async function fetchExternalPantryRecipes(limit = 8) {
 }
 
 export async function fetchRecipeDetails(id) {
-  const [recipe, cookability] = await Promise.all([
-    fetch(`${API_BASE}/recipes/${id}`).then(r => r.json()),
-    fetch(`${API_BASE}/recipes/${id}/cookability`).then(r => r.ok ? r.json() : null)
-  ]);
+  const recipeRes = await fetch(`${API_BASE}/recipes/${id}`);
+  if (!recipeRes.ok) throw new Error('Recipe not found');
+  const recipe = await recipeRes.json();
+  if (!recipe || recipe.error) throw new Error(recipe?.error || 'Recipe not found');
 
-  if (!recipe) throw new Error('Recipe not found');
+  const cookability = await fetch(`${API_BASE}/recipes/${id}/cookability`).then(r => r.ok ? r.json() : null);
 
   if (cookability) {
     recipe.cookability = cookability.final_score;

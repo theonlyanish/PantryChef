@@ -26,8 +26,7 @@ import {
   addPreference,
   deletePreference,
   fetchPreferences,
-  scanPhoto,
-  scanAndAddPhoto
+  scanPhoto
 } from './lib/api';
 
 // --- Inline SVG Icons ---
