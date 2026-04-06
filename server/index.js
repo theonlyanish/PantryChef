@@ -12,11 +12,14 @@ import pantryRoutes from './routes/pantry.js';
 import recipeRoutes from './routes/recipes.js';
 import generateRoutes from './routes/generate.js';
 import externalRecipeRoutes from './routes/external_recipes.js';
+import shoppingRoutes from './routes/shopping.js';
+import preferencesRoutes from './routes/preferences.js';
+import visionRoutes from './routes/vision.js';
 const PORT = process.env.PORT || 3000;
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '20mb' }));
 
 // Initialize database before handling requests
 await initDb();
@@ -26,6 +29,9 @@ app.use('/api/pantry', pantryRoutes);
 app.use('/api/recipes', recipeRoutes);
 app.use('/api/generate', generateRoutes);
 app.use('/api/external', externalRecipeRoutes);
+app.use('/api/shopping', shoppingRoutes);
+app.use('/api/preferences', preferencesRoutes);
+app.use('/api/vision', visionRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

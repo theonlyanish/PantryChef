@@ -14,7 +14,20 @@ import {
   saveRecipe,
   updateRecipe,
   deleteRecipe,
-  fetchExpiringSoon
+  fetchExpiringSoon,
+  fetchSuggestions,
+  fetchShoppingList,
+  addShoppingItem,
+  addShoppingFromRecipe,
+  updateShoppingItem,
+  markBought,
+  deleteShoppingItem,
+  clearCheckedItems,
+  addPreference,
+  deletePreference,
+  fetchPreferences,
+  scanPhoto,
+  scanAndAddPhoto
 } from './lib/api';
 
 // --- Inline SVG Icons ---
@@ -40,6 +53,103 @@ const Icons = {
   Close: (props) => <Icon {...props} path={<path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/>} />,
   Import: (props) => <Icon {...props} path={<path d="M228,144v64a12,12,0,0,1-12,12H40a12,12,0,0,1-12-12V144a12,12,0,0,1,24,0v52H204V144a12,12,0,0,1,24,0Zm-108.49,4.49a12,12,0,0,0,17,0l40-40a12,12,0,0,0-17-17L140,111V32a12,12,0,0,0-24,0v79L96.49,91.51a12,12,0,0,0-17,17Z"/>} />,
   Check: (props) => <Icon {...props} path={<path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/>} />,
+};
+
+Icons.Cart = (props) => <Icon {...props} path={<path d="M222.14,58.87A8,8,0,0,0,216,56H54.68L49.79,29.14A16,16,0,0,0,34.05,16H16a8,8,0,0,0,0,16H34.05l36.16,193.14A24,24,0,0,0,80,248a24,24,0,1,0,0-48H187.17a24,24,0,1,0,22.58-16H95.35L88.86,152H196.1a16,16,0,0,0,15.74-13.14l18.31-73.14A8,8,0,0,0,222.14,58.87Z"/>} />;
+Icons.Camera = (props) => <Icon {...props} path={<path d="M208,56H180.28L166.65,35.56A8,8,0,0,0,160,32H96a8,8,0,0,0-6.65,3.56L75.72,56H48A24,24,0,0,0,24,80V192a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V80A24,24,0,0,0,208,56Zm-80,120a44,44,0,1,1,44-44A44.05,44.05,0,0,1,128,176Z"/>} />;
+Icons.ThumbUp = (props) => <Icon {...props} path={<path d="M234,80.12A24,24,0,0,0,216,72H160V56a40,40,0,0,0-40-40,8,8,0,0,0-7.16,4.42L75.06,96H32a16,16,0,0,0-16,16v88a16,16,0,0,0,16,16H204a24,24,0,0,0,23.82-21.12l12-96A24,24,0,0,0,234,80.12Z"/>} />;
+Icons.ThumbDown = (props) => <Icon {...props} path={<path d="M239.82,157.12l-12-96A24,24,0,0,0,204,40H32A16,16,0,0,0,16,56v88a16,16,0,0,0,16,16H75.06l37.78,75.58A8,8,0,0,0,120,240a40,40,0,0,0,40-40V184h56a24,24,0,0,0,23.82-26.88Z"/>} />;
+
+const AutosuggestInput = ({ value, onChange, onSelect, placeholder, className = '', inputRef }) => {
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(-1);
+  const debounceRef = useRef(null);
+  const wrapperRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleChange = (e) => {
+    const val = e.target.value;
+    onChange(val);
+    setSelectedIndex(-1);
+
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(async () => {
+      const trimmed = val.trim();
+      if (trimmed.length >= 1) {
+        const results = await fetchSuggestions(trimmed);
+        setSuggestions(results);
+        setShowSuggestions(results.length > 0);
+      } else {
+        setSuggestions([]);
+        setShowSuggestions(false);
+      }
+    }, 200);
+  };
+
+  const handleSelect = (item) => {
+    onChange(item.name);
+    if (onSelect) onSelect(item);
+    setShowSuggestions(false);
+    setSuggestions([]);
+  };
+
+  const handleKeyDown = (e) => {
+    if (!showSuggestions || suggestions.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex(i => Math.min(i + 1, suggestions.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex(i => Math.max(i - 1, 0));
+    } else if (e.key === 'Enter' && selectedIndex >= 0) {
+      e.preventDefault();
+      handleSelect(suggestions[selectedIndex]);
+    } else if (e.key === 'Escape') {
+      setShowSuggestions(false);
+    }
+  };
+
+  return (
+    <div ref={wrapperRef} className="relative">
+      <input
+        ref={inputRef}
+        type="text"
+        value={value}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+        onFocus={() => { if (suggestions.length > 0) setShowSuggestions(true); }}
+        placeholder={placeholder}
+        className={className}
+        autoComplete="off"
+      />
+      {showSuggestions && (
+        <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 overflow-auto rounded-2xl border border-slate-200 bg-white shadow-lg">
+          {suggestions.map((item, idx) => (
+            <button
+              key={item.id}
+              onClick={() => handleSelect(item)}
+              className={`w-full px-4 py-2.5 text-left text-sm transition-colors ${
+                idx === selectedIndex ? 'bg-teal-50 text-teal-800' : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="font-bold">{item.name}</span>
+              <span className="ml-2 text-[10px] font-black uppercase tracking-wider text-slate-400">{item.tier}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 };
 
 const getDaysUntil = (expiry) => {
@@ -197,11 +307,27 @@ export default function App() {
   // Inventory editing
   const [editingBatch, setEditingBatch] = useState(null);
 
+  // Shopping list
+  const [shoppingItems, setShoppingItems] = useState([]);
+  const [shoppingGrouped, setShoppingGrouped] = useState({});
+  const [shoppingNewName, setShoppingNewName] = useState('');
+
+  // Preferences
+  const [preferences, setPreferences] = useState([]);
+
+  // Vision scanner
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerLocation, setScannerLocation] = useState('fridge');
+  const [scanResults, setScanResults] = useState(null);
+  const [scanLoading, setScanLoading] = useState(false);
+  const fileInputRef = useRef(null);
+
   const navItems = [
     { key: 'home', label: 'Dashboard', icon: Icons.Dashboard },
     { key: 'pantry', label: 'Pantry', icon: Icons.Inventory },
     { key: 'generate', label: 'Engine', icon: Icons.Engine },
-    { key: 'library', label: 'Library', icon: Icons.Vault }
+    { key: 'library', label: 'Library', icon: Icons.Vault },
+    { key: 'shopping', label: 'Shop', icon: Icons.Cart }
   ];
 
   const showToast = useCallback((kind, message) => {
@@ -232,6 +358,21 @@ export default function App() {
     return recipesData;
   }, []);
 
+  const refreshShopping = useCallback(async () => {
+    try {
+      const data = await fetchShoppingList();
+      setShoppingItems(data.items || []);
+      setShoppingGrouped(data.grouped || {});
+    } catch { /* shopping table may not exist yet */ }
+  }, []);
+
+  const refreshPreferences = useCallback(async () => {
+    try {
+      const data = await fetchPreferences();
+      setPreferences(data);
+    } catch { /* preferences table may not exist yet */ }
+  }, []);
+
   useEffect(() => {
     async function loadData() {
       try {
@@ -248,6 +389,8 @@ export default function App() {
         setCookableRecipes(cookableData);
         setExternalRecipes(externalData);
         setExpiringSoon(expiringData);
+        refreshShopping();
+        refreshPreferences();
       } catch (err) {
         console.error("Failed to load data", err);
       } finally {
@@ -255,7 +398,7 @@ export default function App() {
       }
     }
     loadData();
-  }, []);
+  }, [refreshShopping, refreshPreferences]);
 
   useEffect(() => {
     if (quickAddOpen) quickAddInputRef.current?.focus();
@@ -473,6 +616,160 @@ export default function App() {
     }
   };
 
+  // Shopping handlers
+  const handleAddShoppingItem = async (e) => {
+    e.preventDefault();
+    const name = shoppingNewName.trim();
+    if (!name) return;
+    try {
+      await addShoppingItem({ name });
+      setShoppingNewName('');
+      showToast('success', `"${name}" added to shopping list`);
+      await refreshShopping();
+    } catch (err) {
+      showToast('error', 'Failed to add shopping item');
+    }
+  };
+
+  const handleToggleShoppingItem = async (id, currentChecked) => {
+    try {
+      await updateShoppingItem(id, { checked: !currentChecked });
+      await refreshShopping();
+    } catch (err) {
+      showToast('error', 'Failed to update item');
+    }
+  };
+
+  const handleMarkBought = async (id) => {
+    try {
+      await markBought(id);
+      showToast('success', 'Marked as bought and added to pantry');
+      await Promise.all([refreshShopping(), refreshInventory()]);
+    } catch (err) {
+      showToast('error', 'Failed to mark as bought');
+    }
+  };
+
+  const handleDeleteShoppingItem = async (id) => {
+    try {
+      await deleteShoppingItem(id);
+      await refreshShopping();
+    } catch (err) {
+      showToast('error', 'Failed to remove item');
+    }
+  };
+
+  const handleClearChecked = async () => {
+    try {
+      await clearCheckedItems();
+      showToast('success', 'Checked items cleared');
+      await refreshShopping();
+    } catch (err) {
+      showToast('error', 'Failed to clear items');
+    }
+  };
+
+  const handleAddFromRecipe = async (recipeId) => {
+    try {
+      const result = await addShoppingFromRecipe(recipeId);
+      showToast('success', `${result.added_count} missing ingredients added to shopping list`);
+      await refreshShopping();
+    } catch (err) {
+      showToast('error', 'Failed to generate shopping list');
+    }
+  };
+
+  // Preference handlers
+  const handleMoreLikeThis = async (recipeId, recipeName) => {
+    try {
+      await addPreference({ preference_type: 'like_recipe', target_id: recipeId, target_name: recipeName });
+      showToast('success', `Noted: more like "${recipeName}"`);
+      await refreshPreferences();
+    } catch (err) {
+      showToast('error', 'Failed to save preference');
+    }
+  };
+
+  const handleNeverSuggest = async (recipeId, recipeName) => {
+    try {
+      await addPreference({ preference_type: 'dislike_recipe', target_id: recipeId, target_name: recipeName });
+      showToast('success', `Won't suggest "${recipeName}" again`);
+      await refreshPreferences();
+    } catch (err) {
+      showToast('error', 'Failed to save preference');
+    }
+  };
+
+  const handleExcludeIngredient = async (ingredientName) => {
+    try {
+      await addPreference({ preference_type: 'exclude_ingredient', target_name: ingredientName });
+      showToast('success', `"${ingredientName}" excluded from suggestions`);
+      await refreshPreferences();
+    } catch (err) {
+      showToast('error', 'Failed to save preference');
+    }
+  };
+
+  const handleRemovePreference = async (id) => {
+    try {
+      await deletePreference(id);
+      await refreshPreferences();
+    } catch (err) {
+      showToast('error', 'Failed to remove preference');
+    }
+  };
+
+  // Photo scanner
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setScanLoading(true);
+    setScanResults(null);
+
+    try {
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const base64 = reader.result.split(',')[1];
+        const mediaType = file.type || 'image/jpeg';
+        try {
+          const results = await scanPhoto(base64, mediaType, scannerLocation);
+          setScanResults(results);
+        } catch (err) {
+          showToast('error', err.message);
+        } finally {
+          setScanLoading(false);
+        }
+      };
+      reader.readAsDataURL(file);
+    } catch (err) {
+      showToast('error', 'Failed to read image file');
+      setScanLoading(false);
+    }
+  };
+
+  const handleAddScannedItems = async () => {
+    if (!scanResults?.detected_items?.length) return;
+    setScanLoading(true);
+    try {
+      let addedCount = 0;
+      for (const item of scanResults.detected_items) {
+        if (item.confidence >= 0.5) {
+          await quickAdd(item.name, item.tier || 'staple', scanResults.location || scannerLocation, null);
+          addedCount++;
+        }
+      }
+      showToast('success', `${addedCount} items added to pantry`);
+      setScanResults(null);
+      setScannerOpen(false);
+      await refreshInventory();
+    } catch (err) {
+      showToast('error', 'Failed to add scanned items');
+    } finally {
+      setScanLoading(false);
+    }
+  };
+
   const handleLibrarySearch = async (query) => {
     setLibrarySearch(query);
     await refreshRecipes(query);
@@ -557,8 +854,9 @@ export default function App() {
     if (activeTab === 'pantry') return 'Pantry Desk';
     if (activeTab === 'generate') return 'Kitchen Engine';
     if (activeTab === 'library') return 'Recipe Library';
+    if (activeTab === 'shopping') return 'Shopping List';
     return 'PantryChef';
-  }, [inventory]);
+  }, [activeTab]);
 
   useEffect(() => {
     if (selectedRecipe || activeTab !== 'library') return;
@@ -786,12 +1084,10 @@ export default function App() {
       </div>
 
       <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1.6fr)_210px_210px_150px]">
-        <input
-          ref={quickAddInputRef}
-          autoFocus
-          type="text"
+        <AutosuggestInput
+          inputRef={quickAddInputRef}
           value={quickAddName}
-          onChange={e => setQuickAddName(e.target.value)}
+          onChange={setQuickAddName}
           placeholder="Add ingredient, staple, or opened item"
           className="field-shell w-full"
         />
@@ -852,13 +1148,21 @@ export default function App() {
               className="field-shell w-full pl-11"
             />
           </div>
-          <button
-            onClick={() => setQuickAddOpen(v => !v)}
-            className="rounded-2xl bg-slate-900 px-5 py-3 text-sm font-black text-white transition-colors hover:bg-black"
-          >
-            <Icons.Plus size={16} className="mr-2 inline" />
-            {quickAddOpen ? 'Hide quick add' : 'Add item'}
-          </button>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setScannerOpen(true)}
+              className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-600 transition-colors hover:border-teal-300 hover:text-teal-700"
+            >
+              <Icons.Camera size={16} className="mr-1.5 inline" /> Scan
+            </button>
+            <button
+              onClick={() => setQuickAddOpen(v => !v)}
+              className="rounded-2xl bg-slate-900 px-5 py-3 text-sm font-black text-white transition-colors hover:bg-black"
+            >
+              <Icons.Plus size={16} className="mr-2 inline" />
+              {quickAddOpen ? 'Hide quick add' : 'Add item'}
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 flex flex-wrap gap-2">
@@ -1708,6 +2012,200 @@ export default function App() {
   );
 
   // ============================
+  // RENDER: Shopping List
+  // ============================
+  const SECTION_LABELS = {
+    produce: 'Produce',
+    dairy: 'Dairy & Eggs',
+    meat: 'Meat & Seafood',
+    pantry: 'Pantry',
+    frozen: 'Frozen',
+    bakery: 'Bakery',
+    beverages: 'Beverages',
+    other: 'Other'
+  };
+  const SECTION_ORDER = ['produce', 'dairy', 'meat', 'pantry', 'frozen', 'bakery', 'beverages', 'other'];
+
+  const renderShopping = () => (
+    <div className="space-y-6 animate-in fade-in duration-300">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+        <div>
+          <p className="section-kicker">Grocery Run</p>
+          <h2 className="mt-3 text-4xl font-black text-slate-900">Shopping List</h2>
+          <p className="mt-2 max-w-2xl text-sm text-slate-500">
+            Grouped by store section. Tap bought to update your pantry in one step.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          {shoppingItems.some(i => i.checked) && (
+            <button
+              onClick={handleClearChecked}
+              className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-900"
+            >
+              Clear bought
+            </button>
+          )}
+        </div>
+      </div>
+
+      <Surface className="p-4 md:p-5">
+        <form onSubmit={handleAddShoppingItem} className="flex gap-3">
+          <AutosuggestInput
+            value={shoppingNewName}
+            onChange={setShoppingNewName}
+            placeholder="Add item to shopping list"
+            className="field-shell w-full"
+          />
+          <button type="submit" className="rounded-2xl bg-slate-900 px-5 py-3 text-sm font-black text-white transition-colors hover:bg-black">
+            Add
+          </button>
+        </form>
+      </Surface>
+
+      {shoppingItems.length === 0 ? (
+        <Surface className="px-6 py-14 text-center">
+          <p className="text-lg font-black text-slate-900">Shopping list is empty</p>
+          <p className="mt-2 text-sm text-slate-500">Add items manually or generate a list from a recipe's missing ingredients.</p>
+        </Surface>
+      ) : (
+        <div className="space-y-4">
+          {SECTION_ORDER.filter(s => shoppingGrouped[s]?.length > 0).map(section => (
+            <Surface key={section} className="overflow-hidden">
+              <div className="border-b border-slate-100 px-6 py-4">
+                <h3 className="text-lg font-black text-slate-900">{SECTION_LABELS[section]}</h3>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  {shoppingGrouped[section].filter(i => !i.checked).length} remaining
+                </p>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {shoppingGrouped[section].map(item => (
+                  <div key={item.id} className={`flex items-center gap-4 px-6 py-4 transition-colors ${item.checked ? 'bg-slate-50/70 opacity-60' : ''}`}>
+                    <button
+                      onClick={() => handleToggleShoppingItem(item.id, item.checked)}
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border-2 transition-all ${
+                        item.checked ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 hover:border-teal-500'
+                      }`}
+                    >
+                      {item.checked && <Icons.Check size={14} />}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-sm font-bold ${item.checked ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
+                        {item.name}
+                      </p>
+                      {item.quantity && (
+                        <p className="text-xs text-slate-400">{item.quantity} {item.unit_ucum !== '{count}' ? item.unit_ucum : ''}</p>
+                      )}
+                    </div>
+                    {!item.checked && (
+                      <button
+                        onClick={() => handleMarkBought(item.id)}
+                        className="rounded-2xl bg-emerald-50 px-3 py-2 text-xs font-black uppercase tracking-wider text-emerald-700 transition-colors hover:bg-emerald-100"
+                      >
+                        Bought
+                      </button>
+                    )}
+                    <button
+                      onClick={() => handleDeleteShoppingItem(item.id)}
+                      className="rounded-full p-2 text-slate-300 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Icons.Trash size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </Surface>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  // ============================
+  // RENDER: Photo Scanner Modal
+  // ============================
+  const renderPhotoScanner = () => scannerOpen && (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+      <div className="w-full max-w-lg workspace-panel p-6 space-y-5">
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="section-kicker">Pantry Scanner</p>
+            <h3 className="mt-2 text-2xl font-black text-slate-900">Photo your fridge or pantry</h3>
+            <p className="mt-1 text-sm text-slate-500">Claude Vision will identify items and add them to inventory.</p>
+          </div>
+          <button onClick={() => { setScannerOpen(false); setScanResults(null); }} className="rounded-full p-2 text-slate-400 hover:text-slate-700">
+            <Icons.Close size={20} />
+          </button>
+        </div>
+
+        <div className="flex gap-2">
+          {['fridge', 'pantry', 'freezer'].map(loc => (
+            <button
+              key={loc}
+              onClick={() => setScannerLocation(loc)}
+              className={`rounded-full px-4 py-2 text-xs font-black uppercase tracking-wider transition-all ${
+                scannerLocation === loc ? 'bg-teal-600 text-white' : 'border border-slate-200 bg-white text-slate-500'
+              }`}
+            >
+              {loc}
+            </button>
+          ))}
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handlePhotoUpload}
+          className="hidden"
+        />
+
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          disabled={scanLoading}
+          className="w-full rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center transition-colors hover:border-teal-400 hover:bg-teal-50 disabled:opacity-50"
+        >
+          <Icons.Camera size={32} className="mx-auto text-slate-400" />
+          <p className="mt-3 text-sm font-black text-slate-700">
+            {scanLoading ? 'Analyzing photo...' : 'Take or upload a photo'}
+          </p>
+          <p className="mt-1 text-xs text-slate-400">JPEG, PNG, or WebP</p>
+        </button>
+
+        {scanResults && (
+          <div className="space-y-3">
+            <p className="text-sm font-black text-slate-900">
+              Found {scanResults.detected_items?.length || 0} items
+            </p>
+            <div className="max-h-48 space-y-2 overflow-auto">
+              {(scanResults.detected_items || []).map((item, idx) => (
+                <div key={idx} className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3">
+                  <div>
+                    <span className="text-sm font-bold text-slate-700">{item.name}</span>
+                    <span className="ml-2 text-xs text-slate-400">×{item.quantity || 1}</span>
+                  </div>
+                  <span className={`rounded-full px-2 py-1 text-[10px] font-black uppercase ${
+                    item.confidence >= 0.8 ? 'bg-emerald-50 text-emerald-700' : item.confidence >= 0.5 ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'
+                  }`}>
+                    {Math.round((item.confidence || 0) * 100)}%
+                  </span>
+                </div>
+              ))}
+            </div>
+            <button
+              onClick={handleAddScannedItems}
+              disabled={scanLoading}
+              className="w-full rounded-2xl bg-teal-600 px-4 py-3 text-sm font-black text-white transition-colors hover:bg-teal-700 disabled:bg-slate-300"
+            >
+              {scanLoading ? 'Adding items...' : 'Add all to pantry'}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // ============================
   // RENDER: Cook Mode
   // ============================
   const renderCookMode = () => {
@@ -1806,6 +2304,24 @@ export default function App() {
             className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-black text-rose-700 transition-colors hover:bg-rose-100"
           >
             Delete recipe
+          </button>
+          <button
+            onClick={() => handleAddFromRecipe(selectedRecipe.id)}
+            className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-600 transition-colors hover:border-teal-300 hover:text-teal-700"
+          >
+            <Icons.Cart size={14} className="mr-1.5 inline" /> Shop missing
+          </button>
+          <button
+            onClick={() => handleMoreLikeThis(selectedRecipe.id, selectedRecipe.title)}
+            className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-black text-emerald-700 transition-colors hover:bg-emerald-100"
+          >
+            <Icons.ThumbUp size={14} className="mr-1 inline" /> More like this
+          </button>
+          <button
+            onClick={() => handleNeverSuggest(selectedRecipe.id, selectedRecipe.title)}
+            className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-500 transition-colors hover:bg-slate-50"
+          >
+            <Icons.ThumbDown size={14} className="mr-1 inline" /> Never suggest
           </button>
         </div>
       </div>
@@ -1924,6 +2440,7 @@ export default function App() {
   return (
     <div className="min-h-screen overflow-x-hidden text-slate-700 selection:bg-teal-100/70">
       {cookMode && renderCookMode()}
+      {renderPhotoScanner()}
 
       {toast && (
         <div className={`fixed right-4 top-4 z-50 rounded-2xl border px-4 py-3 text-sm font-bold shadow-lg ${
@@ -1993,6 +2510,7 @@ export default function App() {
               {activeTab === 'pantry' && renderInventory()}
               {activeTab === 'generate' && renderEngine()}
               {activeTab === 'library' && renderLibrary()}
+              {activeTab === 'shopping' && renderShopping()}
             </>
           )}
         </div>

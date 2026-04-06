@@ -135,6 +135,35 @@ CREATE TABLE IF NOT EXISTS legacy_id_map (
   PRIMARY KEY (entity, legacy_id)
 );
 
+-- Shopping list for grocery run optimizer
+CREATE TABLE IF NOT EXISTS shopping_item (
+  id TEXT PRIMARY KEY,
+  food_item_id TEXT REFERENCES food_item(id),
+  name TEXT NOT NULL,
+  quantity REAL,
+  unit_ucum TEXT DEFAULT '{count}',
+  store_section TEXT NOT NULL DEFAULT 'other' CHECK (store_section IN ('produce', 'dairy', 'meat', 'pantry', 'frozen', 'bakery', 'beverages', 'other')),
+  checked INTEGER NOT NULL DEFAULT 0,
+  recipe_id TEXT REFERENCES recipe(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_shopping_item_section ON shopping_item(store_section);
+CREATE INDEX IF NOT EXISTS idx_shopping_item_checked ON shopping_item(checked);
+
+-- User preferences for "more like this" / "never suggest X"
+CREATE TABLE IF NOT EXISTS user_preference (
+  id TEXT PRIMARY KEY,
+  preference_type TEXT NOT NULL CHECK (preference_type IN ('like_recipe', 'dislike_recipe', 'like_tag', 'dislike_tag', 'exclude_ingredient', 'prefer_ingredient')),
+  target_id TEXT,
+  target_name TEXT,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_preference_type ON user_preference(preference_type);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS recipe_fts USING fts5(
   recipe_id UNINDEXED,
   title,
