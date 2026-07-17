@@ -4,7 +4,10 @@ import { runInTransaction } from '../db/index.js';
 import { normalizeUcum, parseQuantity } from './ucum.js';
 
 function nowSql() {
-  return new Date().toISOString();
+  // Match SQLite's datetime('now') format ('YYYY-MM-DD HH:MM:SS', UTC) so string
+  // ORDER BY updated_at stays consistent with rows written via datetime('now').
+  // toISOString() is UTC like datetime('now'); drop the millis and swap the 'T'.
+  return new Date().toISOString().slice(0, 19).replace('T', ' ');
 }
 
 function mapDifficulty(value) {

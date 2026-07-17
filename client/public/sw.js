@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pantrychef-v1';
+const CACHE_NAME = 'pantrychef-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html'
@@ -20,22 +20,48 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+// Drop every cached /api/ GET response. Called after a successful mutation so the
+// offline fallback below can never serve inventory that predates a known write.
+async function invalidateApiCache() {
+  const cache = await caches.open(CACHE_NAME);
+  const requests = await cache.keys();
+  await Promise.all(
+    requests
+      .filter((req) => new URL(req.url).pathname.startsWith('/api/'))
+      .map((req) => cache.delete(req))
+  );
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
   if (url.pathname.startsWith('/api/')) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (request.method === 'GET' && response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+    if (request.method === 'GET') {
+      // Network-first: fresh data when online, last-known-good cache when offline.
+      event.respondWith(
+        fetch(request)
+          .then((response) => {
+            if (response.ok) {
+              const clone = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+            }
+            return response;
+          })
+          .catch(() => caches.match(request))
+      );
+    } else {
+      // Mutation (POST/PATCH/PUT/DELETE): never served from cache. On success,
+      // invalidate cached API GETs so stale reads can't survive the write.
+      event.respondWith(
+        fetch(request).then((response) => {
+          if (response.ok) {
+            event.waitUntil(invalidateApiCache());
           }
           return response;
         })
-        .catch(() => caches.match(request))
-    );
+      );
+    }
     return;
   }
 
