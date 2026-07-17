@@ -27,13 +27,32 @@ function mapLegacyItemsToBatchRows(items) {
   }));
 }
 
+// If an API token is saved (Settings screen), send it on every request.
+function getApiToken() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem('pantry_api_token') : null;
+  } catch {
+    return null;
+  }
+}
+
+function apiFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body !== undefined && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const token = getApiToken();
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return fetch(url, { ...options, headers });
+}
+
 export async function fetchPantryItems(filter = {}) {
   const query = new URLSearchParams();
   if (filter.status) query.set('status', filter.status);
   if (filter.category) query.set('category', filter.category);
 
   const url = `${API_BASE}/pantry/items?${query}`;
-  const res = await fetch(url);
+  const res = await apiFetch(url);
   if (!res.ok) throw new Error('Failed to fetch pantry items');
   return res.json();
 }
@@ -44,7 +63,7 @@ export async function fetchPantryBatches(filter = {}) {
   if (filter.food_item_id) query.set('food_item_id', filter.food_item_id);
 
   const url = `${API_BASE}/pantry/batches?${query}`;
-  const res = await fetch(url);
+  const res = await apiFetch(url);
   if (res.ok) return res.json();
 
   if (res.status === 404) {
@@ -60,14 +79,14 @@ export async function fetchRecipes(search = '') {
   if (search) query.set('q', search);
 
   const url = `${API_BASE}/recipes?${query}`;
-  const res = await fetch(url);
+  const res = await apiFetch(url);
   if (!res.ok) throw new Error('Failed to fetch recipes');
   return res.json();
 }
 
 export async function fetchExternalPantryRecipes(limit = 8) {
   const url = `${API_BASE}/external/pantry-suggestions?limit=${encodeURIComponent(limit)}`;
-  const res = await fetch(url);
+  const res = await apiFetch(url);
   if (!res.ok) {
     if (res.status === 404) return [];
     throw new Error('Failed to fetch external pantry recipes');
@@ -77,12 +96,12 @@ export async function fetchExternalPantryRecipes(limit = 8) {
 }
 
 export async function fetchRecipeDetails(id) {
-  const recipeRes = await fetch(`${API_BASE}/recipes/${id}`);
+  const recipeRes = await apiFetch(`${API_BASE}/recipes/${id}`);
   if (!recipeRes.ok) throw new Error('Recipe not found');
   const recipe = await recipeRes.json();
   if (!recipe || recipe.error) throw new Error(recipe?.error || 'Recipe not found');
 
-  const cookability = await fetch(`${API_BASE}/recipes/${id}/cookability`).then(r => r.ok ? r.json() : null);
+  const cookability = await apiFetch(`${API_BASE}/recipes/${id}/cookability`).then(r => r.ok ? r.json() : null);
 
   if (cookability) {
     recipe.cookability = cookability.final_score;
@@ -92,14 +111,15 @@ export async function fetchRecipeDetails(id) {
   return recipe;
 }
 
-export async function quickAdd(name, tier = 'staple', location = null, expiryDate = null) {
+export async function quickAdd(name, tier = 'staple', location = null, expiryDate = null, extra = {}) {
   const body = { name, tier };
   if (location) body.location = location;
   if (expiryDate) body.expiry_date = expiryDate;
+  if (extra.quantity != null) body.quantity = extra.quantity;
+  if (extra.unit_ucum) body.unit_ucum = extra.unit_ucum;
 
-  const res = await fetch(`${API_BASE}/pantry/quick-add`, {
+  const res = await apiFetch(`${API_BASE}/pantry/quick-add`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   });
   const data = await res.json().catch(() => ({}));
@@ -112,9 +132,8 @@ export async function quickAdd(name, tier = 'staple', location = null, expiryDat
       status: 'in_stock',
       quantity_level: 'some'
     };
-    const legacyRes = await fetch(`${API_BASE}/pantry/items`, {
+    const legacyRes = await apiFetch(`${API_BASE}/pantry/items`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(fallbackPayload)
     });
     const legacyBody = await legacyRes.json().catch(() => ({}));
@@ -126,15 +145,14 @@ export async function quickAdd(name, tier = 'staple', location = null, expiryDat
 }
 
 export async function deleteItem(foodItemId) {
-  const res = await fetch(`${API_BASE}/pantry/items/${foodItemId}`, { method: 'DELETE' });
+  const res = await apiFetch(`${API_BASE}/pantry/items/${foodItemId}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to delete item');
   return res.json();
 }
 
 export async function updateBatch(batchId, updates) {
-  const res = await fetch(`${API_BASE}/pantry/batches/${batchId}`, {
+  const res = await apiFetch(`${API_BASE}/pantry/batches/${batchId}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(updates)
   });
   if (!res.ok) throw new Error('Failed to update batch');
@@ -142,9 +160,8 @@ export async function updateBatch(batchId, updates) {
 }
 
 export async function generateDraftRecipes(payload) {
-  const res = await fetch(`${API_BASE}/generate/draft`, {
+  const res = await apiFetch(`${API_BASE}/generate/draft`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
   const data = await res.json();
@@ -153,16 +170,15 @@ export async function generateDraftRecipes(payload) {
 }
 
 export async function fetchCookableNow(limit = 10) {
-  const res = await fetch(`${API_BASE}/generate/cookable-now?limit=${limit}`);
+  const res = await apiFetch(`${API_BASE}/generate/cookable-now?limit=${limit}`);
   if (!res.ok) throw new Error('Failed to fetch cookable recipes');
   const data = await res.json();
   return data.recipes || [];
 }
 
 export async function importRecipeFromUrl(url, save = false) {
-  const res = await fetch(`${API_BASE}/recipes/import/url`, {
+  const res = await apiFetch(`${API_BASE}/recipes/import/url`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url, save })
   });
   const data = await res.json();
@@ -171,9 +187,8 @@ export async function importRecipeFromUrl(url, save = false) {
 }
 
 export async function importRecipeFromPaste(text, save = false) {
-  const res = await fetch(`${API_BASE}/recipes/import/paste`, {
+  const res = await apiFetch(`${API_BASE}/recipes/import/paste`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, save })
   });
   const data = await res.json();
@@ -182,9 +197,8 @@ export async function importRecipeFromPaste(text, save = false) {
 }
 
 export async function saveRecipe(recipe) {
-  const res = await fetch(`${API_BASE}/recipes`, {
+  const res = await apiFetch(`${API_BASE}/recipes`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(recipe)
   });
   const data = await res.json();
@@ -193,9 +207,8 @@ export async function saveRecipe(recipe) {
 }
 
 export async function updateRecipe(id, updates) {
-  const res = await fetch(`${API_BASE}/recipes/${id}`, {
+  const res = await apiFetch(`${API_BASE}/recipes/${id}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(updates)
   });
   if (!res.ok) throw new Error('Failed to update recipe');
@@ -203,13 +216,24 @@ export async function updateRecipe(id, updates) {
 }
 
 export async function deleteRecipe(id) {
-  const res = await fetch(`${API_BASE}/recipes/${id}`, { method: 'DELETE' });
+  const res = await apiFetch(`${API_BASE}/recipes/${id}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to delete recipe');
   return res.json();
 }
 
+// "I cooked this": log a cook, decrement pantry quantities server-side.
+export async function cookedRecipe(id, body) {
+  const res = await apiFetch(`${API_BASE}/recipes/${id}/cooked`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to log cook');
+  return data;
+}
+
 export async function fetchExpiringSoon(days = 7) {
-  const res = await fetch(`${API_BASE}/pantry/expiring-soon?days=${days}`);
+  const res = await apiFetch(`${API_BASE}/pantry/expiring-soon?days=${days}`);
   if (!res.ok) throw new Error('Failed to fetch expiring items');
   return res.json();
 }
@@ -217,22 +241,21 @@ export async function fetchExpiringSoon(days = 7) {
 // --- Autosuggest ---
 export async function fetchSuggestions(query) {
   if (!query || query.trim().length < 1) return [];
-  const res = await fetch(`${API_BASE}/pantry/suggest?q=${encodeURIComponent(query.trim())}`);
+  const res = await apiFetch(`${API_BASE}/pantry/suggest?q=${encodeURIComponent(query.trim())}`);
   if (!res.ok) return [];
   return res.json();
 }
 
 // --- Shopping List ---
 export async function fetchShoppingList() {
-  const res = await fetch(`${API_BASE}/shopping`);
+  const res = await apiFetch(`${API_BASE}/shopping`);
   if (!res.ok) throw new Error('Failed to fetch shopping list');
   return res.json();
 }
 
 export async function addShoppingItem(item) {
-  const res = await fetch(`${API_BASE}/shopping`, {
+  const res = await apiFetch(`${API_BASE}/shopping`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(item)
   });
   if (!res.ok) throw new Error('Failed to add shopping item');
@@ -240,15 +263,14 @@ export async function addShoppingItem(item) {
 }
 
 export async function addShoppingFromRecipe(recipeId) {
-  const res = await fetch(`${API_BASE}/shopping/from-recipe/${recipeId}`, { method: 'POST' });
+  const res = await apiFetch(`${API_BASE}/shopping/from-recipe/${recipeId}`, { method: 'POST' });
   if (!res.ok) throw new Error('Failed to generate shopping list from recipe');
   return res.json();
 }
 
 export async function updateShoppingItem(id, updates) {
-  const res = await fetch(`${API_BASE}/shopping/${id}`, {
+  const res = await apiFetch(`${API_BASE}/shopping/${id}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(updates)
   });
   if (!res.ok) throw new Error('Failed to update shopping item');
@@ -256,19 +278,19 @@ export async function updateShoppingItem(id, updates) {
 }
 
 export async function markBought(id) {
-  const res = await fetch(`${API_BASE}/shopping/${id}/bought`, { method: 'POST' });
+  const res = await apiFetch(`${API_BASE}/shopping/${id}/bought`, { method: 'POST' });
   if (!res.ok) throw new Error('Failed to mark as bought');
   return res.json();
 }
 
 export async function deleteShoppingItem(id) {
-  const res = await fetch(`${API_BASE}/shopping/${id}`, { method: 'DELETE' });
+  const res = await apiFetch(`${API_BASE}/shopping/${id}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to delete shopping item');
   return res.json();
 }
 
 export async function clearCheckedItems() {
-  const res = await fetch(`${API_BASE}/shopping`, { method: 'DELETE' });
+  const res = await apiFetch(`${API_BASE}/shopping`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to clear checked items');
   return res.json();
 }
@@ -276,15 +298,14 @@ export async function clearCheckedItems() {
 // --- Preferences ---
 export async function fetchPreferences(type = '') {
   const url = type ? `${API_BASE}/preferences?type=${type}` : `${API_BASE}/preferences`;
-  const res = await fetch(url);
+  const res = await apiFetch(url);
   if (!res.ok) throw new Error('Failed to fetch preferences');
   return res.json();
 }
 
 export async function addPreference(preference) {
-  const res = await fetch(`${API_BASE}/preferences`, {
+  const res = await apiFetch(`${API_BASE}/preferences`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(preference)
   });
   if (!res.ok) throw new Error('Failed to add preference');
@@ -292,22 +313,15 @@ export async function addPreference(preference) {
 }
 
 export async function deletePreference(id) {
-  const res = await fetch(`${API_BASE}/preferences/${id}`, { method: 'DELETE' });
+  const res = await apiFetch(`${API_BASE}/preferences/${id}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to delete preference');
-  return res.json();
-}
-
-export async function fetchExcludedIngredients() {
-  const res = await fetch(`${API_BASE}/preferences/excluded-ingredients`);
-  if (!res.ok) return [];
   return res.json();
 }
 
 // --- Vision (Photo Scanner) ---
 export async function scanPhoto(imageBase64, mediaType = 'image/jpeg', location = 'fridge') {
-  const res = await fetch(`${API_BASE}/vision/scan`, {
+  const res = await apiFetch(`${API_BASE}/vision/scan`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ image: imageBase64, media_type: mediaType, location })
   });
   const data = await res.json();
@@ -315,13 +329,13 @@ export async function scanPhoto(imageBase64, mediaType = 'image/jpeg', location 
   return data;
 }
 
-export async function scanAndAddPhoto(imageBase64, mediaType = 'image/jpeg', location = 'fridge') {
-  const res = await fetch(`${API_BASE}/vision/scan-and-add`, {
+// --- Vision (Receipt Scanner) ---
+export async function scanReceipt(payload) {
+  const res = await apiFetch(`${API_BASE}/vision/scan-receipt`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ image: imageBase64, media_type: mediaType, location })
+    body: JSON.stringify(payload)
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Photo scan and add failed');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Receipt scan failed');
   return data;
 }

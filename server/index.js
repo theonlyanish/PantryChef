@@ -15,7 +15,10 @@ import externalRecipeRoutes from './routes/external_recipes.js';
 import shoppingRoutes from './routes/shopping.js';
 import preferencesRoutes from './routes/preferences.js';
 import visionRoutes from './routes/vision.js';
+import cookRoutes from './routes/cook.js';
+import { apiTokenMiddleware } from './lib/auth.js';
 const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || '127.0.0.1';
 
 const app = express();
 app.use(cors());
@@ -24,7 +27,11 @@ app.use(express.json({ limit: '20mb' }));
 // Initialize database before handling requests
 await initDb();
 
+// Optional token auth for all API routes (no-op when API_TOKEN is unset)
+app.use('/api', apiTokenMiddleware);
+
 // API routes
+app.use('/api/recipes', cookRoutes);
 app.use('/api/pantry', pantryRoutes);
 app.use('/api/recipes', recipeRoutes);
 app.use('/api/generate', generateRoutes);
@@ -38,6 +45,11 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', version: '0.1.0' });
 });
 
+// Unknown API paths return 404 JSON, never the SPA shell
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
 // Serve static React build in production
 const clientBuild = join(process.cwd(), 'client', 'dist');
 if (existsSync(clientBuild)) {
@@ -48,9 +60,9 @@ if (existsSync(clientBuild)) {
 }
 
 function startServer(port, retries = 3) {
-  const server = app.listen(port, () => {
-    console.log(`PantryChef server running at http://localhost:${port}`);
-    console.log(`API: http://localhost:${port}/api`);
+  const server = app.listen(port, HOST, () => {
+    console.log(`PantryChef server running at http://${HOST}:${port}`);
+    console.log(`API: http://${HOST}:${port}/api`);
   });
 
   server.on('error', (err) => {

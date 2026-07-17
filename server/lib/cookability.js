@@ -1,12 +1,12 @@
 import { normalizeCanonical } from '../db/migrate_v2.js';
 import { daysUntil } from './pantry.js';
-import { normalizeUcum, toBase, unitsCompatible } from './ucum.js';
+import { normalizeUcum, toBase } from './ucum.js';
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-function extractNameFromRaw(rawText) {
+export function extractNameFromRaw(rawText) {
   const text = String(rawText || '')
     .toLowerCase()
     .replace(/^[\d/.\s]+/, '')
@@ -131,15 +131,22 @@ export function computeCookabilityForRecipe(db, recipeId) {
     }
 
     const available = inv.quantities[requiredBase.unit] || 0;
-    const compatible = unitsCompatible(ing.unit_ucum, requiredBase.unit);
-    if (!compatible || available < requiredBase.quantity) {
-      missing.push({
-        ingredient: displayName,
-        required_quantity: ing.quantity,
-        unit_ucum: normalizeUcum(ing.unit_ucum),
-        available_quantity: available
-      });
-      continue;
+    if (available < requiredBase.quantity) {
+      // Unit-base fallback: quick-added items are stored as '{count}' while recipes
+      // often require g/ml. If nothing is recorded in the required base but the item
+      // exists in another base, treat presence as coverage instead of falsely
+      // reporting a missing ingredient.
+      const heldInOtherBase = available === 0 && Object.entries(inv.quantities)
+        .some(([unit, qty]) => unit !== requiredBase.unit && qty > 0);
+      if (!heldInOtherBase) {
+        missing.push({
+          ingredient: displayName,
+          required_quantity: ing.quantity,
+          unit_ucum: normalizeUcum(ing.unit_ucum),
+          available_quantity: available
+        });
+        continue;
+      }
     }
 
     covered += 1;

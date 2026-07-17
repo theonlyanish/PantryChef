@@ -4,6 +4,7 @@
   "description": "Personal kitchen intelligence app - pantry tracking, AI recipe generation, recipe library",
   "private": true,
   "type": "module",
+  "main": "main.js",
   "scripts": {
     "setup": "npm install && cd client && npm install && cd ../server && npm install",
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
@@ -14,6 +15,10 @@
     "start": "node server/index.js",
     "electron": "electron .",
     "electron:dev": "concurrently \"npm run dev:server\" \"wait-on http://localhost:5173 && electron .\"",
+    "electron:build": "npm run build:client && electron-builder",
+    "electron:build:win": "npm run build:client && electron-builder --win",
+    "electron:build:mac": "npm run build:client && electron-builder --mac",
+    "electron:build:linux": "npm run build:client && electron-builder --linux",
     "db:init": "node server/db/init.js",
     "db:migrate": "node server/db/migrate.js",
     "test": "cd server && npm test"
@@ -22,6 +27,47 @@
     "concurrently": "^9.1.0",
     "electron": "^33.2.0",
     "wait-on": "^8.0.1"
+  },
+  "devDependencies": {
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.pantrychef.app",
+    "productName": "PantryChef",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "main.js",
+      "server/**/*",
+      "client/dist/**/*",
+      "data/**/*",
+      "!**/node_modules/.cache",
+      "!**/.git"
+    ],
+    "extraResources": [
+      {
+        "from": "data",
+        "to": "data",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": ["nsis", "portable"],
+      "icon": "assets/icon.png"
+    },
+    "mac": {
+      "target": ["dmg"],
+      "icon": "assets/icon.png"
+    },
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   },
   "engines": {
     "node": ">=20.0.0"

@@ -217,16 +217,20 @@ router.patch('/items/:id', (req, res) => {
         nextQuantity = quantityLevelToAmount(quantity_level, status || 'in_stock');
       }
 
+      // Only touch expiry_date when the field is present in the request body;
+      // an explicit null still clears it, but omitting it preserves the stored value.
+      const hasExpiry = Object.prototype.hasOwnProperty.call(req.body, 'expiry_date');
       db.prepare(`
         UPDATE inventory_batch
         SET quantity = ?,
             state = COALESCE(?, state),
-            expiry_date = ?,
+            expiry_date = CASE WHEN ? THEN ? ELSE expiry_date END,
             updated_at = datetime('now')
         WHERE id = ?
       `).run(
         nextQuantity,
         status === 'running_low' ? 'opened' : null,
+        hasExpiry ? 1 : 0,
         expiry_date ?? null,
         latestBatch.id
       );
@@ -370,6 +374,9 @@ router.patch('/batches/:id', (req, res) => {
       archived
     } = req.body;
 
+    // Only touch expiry_date when the field is present in the request body;
+    // an explicit null still clears it, but omitting it preserves the stored value.
+    const hasExpiry = Object.prototype.hasOwnProperty.call(req.body, 'expiry_date');
     db.prepare(`
       UPDATE inventory_batch
       SET location = COALESCE(?, location),
@@ -378,7 +385,7 @@ router.patch('/batches/:id', (req, res) => {
           unit_ucum = COALESCE(?, unit_ucum),
           state = COALESCE(?, state),
           purchase_date = COALESCE(?, purchase_date),
-          expiry_date = ?,
+          expiry_date = CASE WHEN ? THEN ? ELSE expiry_date END,
           expiry_confidence = COALESCE(?, expiry_confidence),
           archived = COALESCE(?, archived),
           updated_at = datetime('now')
@@ -390,6 +397,7 @@ router.patch('/batches/:id', (req, res) => {
       unit_ucum ? normalizeUcum(unit_ucum) : null,
       state ?? null,
       purchase_date ?? null,
+      hasExpiry ? 1 : 0,
       expiry_date ?? null,
       expiry_confidence != null ? Number(expiry_confidence) : null,
       archived != null ? (archived ? 1 : 0) : null,

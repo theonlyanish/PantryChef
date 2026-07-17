@@ -53,6 +53,14 @@ ANTHROPIC_API_KEY=sk-ant-...
 - `POST /api/generate/draft`
 - `POST /api/generate/recipes` (backward-compatible alias)
 
+## Documentation
+
+- [docs/RUN_INSTRUCTIONS.md](docs/RUN_INSTRUCTIONS.md) — Run the app
+- [docs/BUILD_SETUP.md](docs/BUILD_SETUP.md) — Build & setup
+- [docs/FUTURE_IMPROVEMENTS.md](docs/FUTURE_IMPROVEMENTS.md) — Planned features
+- [docs/PROGRESS.md](docs/PROGRESS.md) — Current progress
+- [docs/TECH_INFRA.md](docs/TECH_INFRA.md) — Tech infrastructure
+
 ## PRD v2 Docs
 - `AGENTS.md`
 - `docs/PRD_V2_EXTRACTED.md`

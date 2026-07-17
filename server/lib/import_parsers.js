@@ -1,4 +1,4 @@
-import { normalizeUcum, parseQuantity } from './ucum.js';
+import { normalizeUcum, parseQuantity, toBase } from './ucum.js';
 
 function parseIsoDurationSeconds(value) {
   if (!value || typeof value !== 'string') return null;
@@ -31,8 +31,13 @@ function normalizeIngredient(raw, index) {
   const text = String(raw || '').trim();
   if (!text) return null;
   const match = text.match(/^([\d.\/]+)?\s*([a-zA-Z]+)?\s*(.+)$/);
-  const qty = parseQuantity(match?.[1]);
-  const unit = normalizeUcum(match?.[2] || '{count}');
+  const rawQty = parseQuantity(match?.[1]);
+  const rawUnit = match?.[2] || '';
+  // Convert to base units at parse time (e.g. "1 cup" -> 240 ml, "1 kg" -> 1000 g).
+  // normalizeUcum alone loses the cup/tbsp/tsp scale factor once persisted.
+  const base = rawQty != null ? toBase(rawQty, rawUnit || '{count}') : null;
+  const qty = base ? base.quantity : rawQty;
+  const unit = base ? base.unit : normalizeUcum(rawUnit || '{count}');
   const name = (match?.[3] || text).trim();
   return {
     id: `preview-ing-${index + 1}`,
