@@ -6,27 +6,6 @@ const API_BASE = viteApiBase
     ? 'http://localhost:3000/api'
     : '/api');
 
-function tierToCategoryId(tier) {
-  if (tier === 'fridge') return 2;
-  if (tier === 'occasional') return 3;
-  if (tier === 'rare') return 4;
-  return 1;
-}
-
-function mapLegacyItemsToBatchRows(items) {
-  return items.map((item) => ({
-    id: `legacy-item-${item.id}`,
-    food_item_id: String(item.id),
-    food_item_name: item.name,
-    tier: item.tier || (item.category_name?.includes('fridge') ? 'fridge' : 'staple'),
-    location: item.location || (item.category_name?.includes('fridge') ? 'fridge' : 'pantry'),
-    quantity: item.total_quantity ?? 1,
-    unit_ucum: item.unit_ucum || '{count}',
-    state: item.status === 'running_low' ? 'opened' : 'unopened',
-    expiry_date: item.expiry_date || null
-  }));
-}
-
 // If an API token is saved (Settings screen), send it on every request.
 function getApiToken() {
   try {
@@ -36,14 +15,18 @@ function getApiToken() {
   }
 }
 
-function apiFetch(url, options = {}) {
+async function apiFetch(url, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.body !== undefined && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
   const token = getApiToken();
   if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
+  const res = await fetch(url, { ...options, headers });
+  if (res.status === 401) {
+    throw new Error('Unauthorized (401). Add or update your API token in Settings.');
+  }
+  return res;
 }
 
 export async function fetchPantryItems(filter = {}) {
@@ -64,14 +47,8 @@ export async function fetchPantryBatches(filter = {}) {
 
   const url = `${API_BASE}/pantry/batches?${query}`;
   const res = await apiFetch(url);
-  if (res.ok) return res.json();
-
-  if (res.status === 404) {
-    const legacyItems = await fetchPantryItems();
-    return mapLegacyItemsToBatchRows(legacyItems);
-  }
-
-  throw new Error('Failed to fetch pantry batches');
+  if (!res.ok) throw new Error('Failed to fetch pantry batches');
+  return res.json();
 }
 
 export async function fetchRecipes(search = '') {
@@ -124,22 +101,6 @@ export async function quickAdd(name, tier = 'staple', location = null, expiryDat
   });
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data;
-
-  if (res.status === 404) {
-    const fallbackPayload = {
-      name,
-      category_id: tierToCategoryId(tier),
-      status: 'in_stock',
-      quantity_level: 'some'
-    };
-    const legacyRes = await apiFetch(`${API_BASE}/pantry/items`, {
-      method: 'POST',
-      body: JSON.stringify(fallbackPayload)
-    });
-    const legacyBody = await legacyRes.json().catch(() => ({}));
-    if (legacyRes.ok) return legacyBody;
-    throw new Error(legacyBody.error || 'Quick add fallback failed');
-  }
 
   throw new Error(data.error || 'Quick add failed');
 }
@@ -241,9 +202,14 @@ export async function fetchExpiringSoon(days = 7) {
 // --- Autosuggest ---
 export async function fetchSuggestions(query) {
   if (!query || query.trim().length < 1) return [];
-  const res = await apiFetch(`${API_BASE}/pantry/suggest?q=${encodeURIComponent(query.trim())}`);
-  if (!res.ok) return [];
-  return res.json();
+  try {
+    const res = await apiFetch(`${API_BASE}/pantry/suggest?q=${encodeURIComponent(query.trim())}`);
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    // Autosuggest is best-effort — never surface errors (incl. 401) on keystroke.
+    return [];
+  }
 }
 
 // --- Shopping List ---
@@ -336,6 +302,14 @@ export async function scanReceipt(payload) {
     body: JSON.stringify(payload)
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Receipt scan failed');
+  if (!res.ok) {
+    if (res.status === 422) {
+      throw new Error("Couldn't read that receipt. Try a clearer, well-lit photo of the itemized section.");
+    }
+    if (res.status === 503) {
+      throw new Error('Receipt scanning is unavailable — the server has no Claude API key configured (set ANTHROPIC_API_KEY in .env).');
+    }
+    throw new Error(data.error || 'Receipt scan failed');
+  }
   return data;
 }

@@ -8,6 +8,16 @@ const todayPlusDays = (days) => {
   return d.toISOString().slice(0, 10);
 };
 
+const LOCATIONS = ['pantry', 'fridge', 'freezer'];
+
+// Map a vision category guess to a storage location the pantry understands.
+const categoryGuessToLocation = (guess) => {
+  const g = (guess || '').toLowerCase();
+  if (/frozen|freezer|ice/.test(g)) return 'freezer';
+  if (/dairy|produce|meat|fish|seafood|fridge|refriger|deli|egg|milk|cheese|yogurt/.test(g)) return 'fridge';
+  return 'pantry';
+};
+
 const PhotoScanner = ({ onClose, onAdded, showToast }) => {
   const [scanMode, setScanMode] = useState('pantry'); // 'pantry' | 'receipt'
   const [scannerLocation, setScannerLocation] = useState('fridge');
@@ -44,6 +54,7 @@ const PhotoScanner = ({ onClose, onAdded, showToast }) => {
           unit: item.unit || '{count}',
           expiry_date: todayPlusDays(item.estimated_shelf_life_days),
           category_guess: item.category_guess || '',
+          location: categoryGuessToLocation(item.category_guess),
           confidence: item.confidence ?? 0,
           checked: (item.confidence ?? 0) >= 0.5
         }));
@@ -92,7 +103,7 @@ const PhotoScanner = ({ onClose, onAdded, showToast }) => {
     try {
       let addedCount = 0;
       for (const row of rows) {
-        await quickAdd(row.name.trim(), 'staple', null, row.expiry_date || null, {
+        await quickAdd(row.name.trim(), 'staple', row.location || null, row.expiry_date || null, {
           quantity: Number(row.quantity) || 1,
           unit_ucum: row.unit || '{count}'
         });
@@ -229,6 +240,7 @@ const PhotoScanner = ({ onClose, onAdded, showToast }) => {
                       <th className="px-3 py-2.5">Item</th>
                       <th className="px-3 py-2.5">Qty</th>
                       <th className="px-3 py-2.5">Unit</th>
+                      <th className="px-3 py-2.5">Location</th>
                       <th className="px-3 py-2.5">Expiry</th>
                     </tr>
                   </thead>
@@ -272,6 +284,17 @@ const PhotoScanner = ({ onClose, onAdded, showToast }) => {
                             onChange={e => updateReceiptRow(idx, { unit: e.target.value })}
                             className="field-shell w-20 px-2 py-1.5 text-sm"
                           />
+                        </td>
+                        <td className="px-3 py-2">
+                          <select
+                            value={row.location}
+                            onChange={e => updateReceiptRow(idx, { location: e.target.value })}
+                            className="field-shell px-2 py-1.5 text-sm capitalize"
+                          >
+                            {LOCATIONS.map(loc => (
+                              <option key={loc} value={loc}>{loc}</option>
+                            ))}
+                          </select>
                         </td>
                         <td className="px-3 py-2">
                           <input
