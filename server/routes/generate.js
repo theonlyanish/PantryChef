@@ -2,14 +2,60 @@
  * AI + deterministic generation routes
  */
 import { Router } from 'express';
-import Anthropic from '@anthropic-ai/sdk';
 import { db } from '../db/index.js';
 import { listCookableRecipes } from '../lib/cookability.js';
+import { completeJson, describeProviders, PARSE_FAILED } from '../lib/ai_provider.js';
 
 const router = Router();
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY || ''
-});
+
+/** JSON schema handed to Ollama so decoding is constrained to this shape. */
+const RECIPE_DRAFTS_SCHEMA = {
+  type: 'object',
+  properties: {
+    recipes: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 3,
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          notes: { type: 'string' },
+          total_time_seconds: { type: 'integer' },
+          difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'] },
+          servings: { type: 'number' },
+          ingredients: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                raw_text: { type: 'string' },
+                food_item_name: { type: 'string' },
+                quantity: { type: 'number' },
+                unit_ucum: { type: 'string' },
+                optional: { type: 'boolean' }
+              },
+              required: ['raw_text', 'food_item_name', 'quantity', 'unit_ucum', 'optional']
+            }
+          },
+          steps: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                text: { type: 'string' },
+                timer_seconds: { type: 'integer' }
+              },
+              required: ['text', 'timer_seconds']
+            }
+          }
+        },
+        required: ['title', 'notes', 'total_time_seconds', 'difficulty', 'servings', 'ingredients', 'steps']
+      }
+    }
+  },
+  required: ['recipes']
+};
 
 function getPantrySnapshot() {
   const rows = db.prepare(`
@@ -37,13 +83,6 @@ function getPantrySnapshot() {
   }));
 }
 
-function cleanModelJson(text) {
-  return String(text || '')
-    .replace(/```json\s*/gi, '')
-    .replace(/```\s*/g, '')
-    .trim();
-}
-
 function getUserPreferences() {
   try {
     const rows = db.prepare('SELECT * FROM user_preference ORDER BY created_at DESC').all();
@@ -58,12 +97,6 @@ function getUserPreferences() {
 }
 
 async function generateDraftRecipes(payload) {
-  if (!anthropic.apiKey) {
-    const err = new Error('Claude API key not configured. Set ANTHROPIC_API_KEY in .env');
-    err.statusCode = 503;
-    throw err;
-  }
-
   const pantryItems = getPantrySnapshot();
   const prefs = getUserPreferences();
   const {
@@ -82,7 +115,7 @@ async function generateDraftRecipes(payload) {
   if (prefs.preferred.length > 0) prefsContext += `\nUser prefers ingredients: ${prefs.preferred.join(', ')}.`;
 
   const systemPrompt = `You are PantryChef's recipe drafting assistant.
-Return JSON only: an array of 1-3 recipe drafts.
+Return JSON only, shaped as {"recipes": [...]} with 1-3 recipe drafts.
 Each recipe must include:
 - title (string)
 - notes (short description)
@@ -92,38 +125,35 @@ Each recipe must include:
 - ingredients (array of { raw_text, food_item_name, quantity, unit_ucum, optional })
 - steps (array of { text, timer_seconds })
 Prefer pantry ingredients and mark realistic quantities.
+For unit_ucum use only: g, kg, ml, l, tsp, tbsp, cup, or {count} for whole items.
+Keep step text concise. Never return an empty recipes array.
 Do not include markdown.${prefsContext}`;
 
-  const message = await anthropic.messages.create({
-    model: 'claude-sonnet-4-20250514',
-    max_tokens: 4096,
+  const userPayload = {
+    pantry: pantryItems,
+    mode,
+    hero_ingredient,
+    filters,
+    servings,
+    excludes: allExcludes
+  };
+
+  const { json } = await completeJson({
     system: systemPrompt,
-    messages: [
-      {
-        role: 'user',
-        content: JSON.stringify({
-          pantry: pantryItems,
-          mode,
-          hero_ingredient,
-          filters,
-          servings,
-          excludes: allExcludes
-        })
-      }
-    ]
+    user: JSON.stringify(userPayload),
+    schema: RECIPE_DRAFTS_SCHEMA,
+    maxTokens: 4096
   });
 
-  const raw = message.content?.[0]?.text || '[]';
-  const cleaned = cleanModelJson(raw);
-  let parsed;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch (parseErr) {
-    const err = new Error('Claude returned invalid JSON. Please try again.');
+  if (json === PARSE_FAILED) {
+    const { text } = describeProviders();
+    const err = new Error(`${text.provider} (${text.model}) returned invalid JSON. Please try again.`);
     err.statusCode = 422;
     throw err;
   }
-  return Array.isArray(parsed) ? parsed : [];
+  // Accept both {recipes:[...]} and a bare array for tolerance.
+  const recipes = Array.isArray(json) ? json : (Array.isArray(json?.recipes) ? json.recipes : []);
+  return recipes.filter((r) => r && typeof r.title === 'string');
 }
 
 // GET /api/generate/cookable-now?limit=10
@@ -135,6 +165,11 @@ router.get('/cookable-now', (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// GET /api/generate/status - which AI backends are configured
+router.get('/status', (req, res) => {
+  res.json(describeProviders());
 });
 
 // POST /api/generate/draft

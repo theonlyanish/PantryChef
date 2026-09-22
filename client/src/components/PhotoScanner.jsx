@@ -133,8 +133,8 @@ const PhotoScanner = ({ onClose, onAdded, showToast }) => {
             </h3>
             <p className="mt-1 text-sm text-slate-500">
               {scanMode === 'receipt'
-                ? 'Claude Vision will read the receipt so you can review and add items.'
-                : 'Claude Vision will identify items and add them to inventory.'}
+                ? 'The vision model will read the receipt so you can review and add items.'
+                : 'The vision model will identify items and add them to inventory.'}
             </p>
           </div>
           <button onClick={onClose} className="rounded-full p-2 text-slate-400 hover:text-slate-700">

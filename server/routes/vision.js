@@ -1,22 +1,18 @@
 /**
- * Pantry Photo Scanner using Claude Vision
+ * Pantry Photo Scanner
  * Photograph fridge/pantry → identify contents → update inventory
  * Receipt scanner → parse line items for client review (no inserts)
+ *
+ * Backend is chosen by AI_VISION_PROVIDER (ollama | anthropic), see lib/ai_provider.js.
  */
 import { randomUUID } from 'crypto';
 import { Router } from 'express';
-import Anthropic from '@anthropic-ai/sdk';
 import { db } from '../db/index.js';
 import { normalizeCanonical } from '../db/migrate_v2.js';
-import { parseModelJson } from '../lib/vision_parse.js';
+import { describeImageJson, PARSE_FAILED } from '../lib/ai_provider.js';
 
 const router = Router();
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY || ''
-});
 
-const VISION_MODEL = 'claude-sonnet-4-20250514';
-const PARSE_FAILED = Symbol('vision-json-parse-failed');
 const VALID_MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
 const SECTION_LOCATION = {
@@ -39,29 +35,69 @@ function ensureFoodItem(name, tier = 'staple') {
   return id;
 }
 
-/** Shared Claude vision call: sends one image + prompt, returns the raw text reply. */
-async function callVisionModel(image, mediaType, prompt) {
-  const message = await anthropic.messages.create({
-    model: VISION_MODEL,
-    max_tokens: 2048,
-    messages: [{
-      role: 'user',
-      content: [
-        { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
-        { type: 'text', text: prompt }
-      ]
-    }]
-  });
-  return message.content?.[0]?.text || '';
+/** Schema for detected pantry items; local models are constrained to this shape. */
+const SCAN_ITEMS_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          quantity: { type: 'number' },
+          unit: { type: 'string' },
+          tier: { type: 'string', enum: ['staple', 'fridge', 'occasional', 'rare'] },
+          confidence: { type: 'number' }
+        },
+        required: ['name', 'quantity', 'unit', 'tier']
+      }
+    }
+  },
+  required: ['items']
+};
+
+const RECEIPT_ITEMS_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          quantity: { type: 'number' },
+          unit: { type: 'string', enum: ['count', 'g', 'kg', 'ml', 'l'] },
+          category_guess: { type: 'string', enum: ['produce', 'dairy', 'meat', 'pantry', 'frozen', 'bakery', 'beverages', 'other'] },
+          estimated_shelf_life_days: { type: 'integer' },
+          confidence: { type: 'number' }
+        },
+        required: ['name', 'quantity', 'unit', 'category_guess', 'estimated_shelf_life_days', 'confidence']
+      }
+    }
+  },
+  required: ['items']
+};
+
+/**
+ * Shared vision call: sends one image + prompt through the configured provider.
+ * Returns { raw, json } where json is PARSE_FAILED when the reply was not JSON.
+ */
+async function callVisionModel(image, mediaType, prompt, schema) {
+  const { raw, json } = await describeImageJson({ image, mediaType, prompt, schema, maxTokens: 2048 });
+  return { raw: raw || '', json };
+}
+
+/** Accept either a bare array or {items:[...]} from the model. */
+function extractItems(json) {
+  if (Array.isArray(json)) return json;
+  if (json && Array.isArray(json.items)) return json.items;
+  return [];
 }
 
 // POST /api/vision/scan - analyze photo and identify food items
 router.post('/scan', async (req, res) => {
   try {
-    if (!anthropic.apiKey) {
-      return res.status(503).json({ error: 'Claude API key not configured. Set ANTHROPIC_API_KEY in .env' });
-    }
-
     const { image, media_type, location } = req.body;
     if (!image) {
       return res.status(400).json({ error: 'Base64 image data is required in the "image" field' });
@@ -72,21 +108,20 @@ router.post('/scan', async (req, res) => {
       return res.status(400).json({ error: `media_type must be one of: ${VALID_MEDIA_TYPES.join(', ')}` });
     }
 
-    const raw = await callVisionModel(image, mType, `You are a kitchen inventory scanner. Identify all visible food items in this photo.
-Return ONLY valid JSON (no markdown) as an array of objects with:
+    const { raw, json } = await callVisionModel(image, mType, `You are a kitchen inventory scanner. Identify all visible food items in this photo.
+Return ONLY valid JSON (no markdown) shaped as {"items": [...]} where each item has:
 - "name": common ingredient name (lowercase, singular)
 - "quantity": estimated count or amount (number)
 - "unit": unit of measure if obvious, otherwise "count"
 - "tier": "staple" | "fridge" | "occasional" | "rare"
 - "confidence": 0.0-1.0 how confident you are
 
-Be thorough but only include items you can actually see. Group similar items.`) || '[]';
+Be thorough but only include items you can actually see. Group similar items.`, SCAN_ITEMS_SCHEMA);
 
-    let items = parseModelJson(raw, PARSE_FAILED);
-    if (items === PARSE_FAILED) {
+    if (json === PARSE_FAILED) {
       return res.status(422).json({ error: 'Vision model returned invalid JSON', raw_response: raw.slice(0, 500) });
     }
-    if (!Array.isArray(items)) items = [];
+    const items = extractItems(json);
 
     const scanLocation = SECTION_LOCATION[location] || 'pantry';
     res.json({
@@ -103,22 +138,17 @@ Be thorough but only include items you can actually see. Group similar items.`) 
 // POST /api/vision/scan-and-add - scan photo and add items to inventory
 router.post('/scan-and-add', async (req, res) => {
   try {
-    if (!anthropic.apiKey) {
-      return res.status(503).json({ error: 'Claude API key not configured. Set ANTHROPIC_API_KEY in .env' });
-    }
-
     const { image, media_type, location } = req.body;
     if (!image) return res.status(400).json({ error: 'Base64 image data required' });
 
     const mType = media_type || 'image/jpeg';
-    const raw = await callVisionModel(image, mType, `Identify all visible food items in this ${location || 'kitchen'} photo.
-Return ONLY valid JSON array: [{"name": "item name", "quantity": 1, "unit": "count", "tier": "staple|fridge|occasional|rare"}]`) || '[]';
+    const { json } = await callVisionModel(image, mType, `Identify all visible food items in this ${location || 'kitchen'} photo.
+Return ONLY valid JSON shaped as {"items": [{"name": "item name", "quantity": 1, "unit": "count", "tier": "staple|fridge|occasional|rare"}]}`, SCAN_ITEMS_SCHEMA);
 
-    let items = parseModelJson(raw, PARSE_FAILED);
-    if (items === PARSE_FAILED) {
+    if (json === PARSE_FAILED) {
       return res.status(422).json({ error: 'Vision model returned invalid JSON' });
     }
-    if (!Array.isArray(items)) items = [];
+    const items = extractItems(json);
 
     const added = [];
     const scanLocation = SECTION_LOCATION[location] || 'fridge';
@@ -147,10 +177,6 @@ Return ONLY valid JSON array: [{"name": "item name", "quantity": 1, "unit": "cou
 // POST /api/vision/scan-receipt - parse a grocery receipt photo (parse only, no inserts)
 router.post('/scan-receipt', async (req, res) => {
   try {
-    if (!anthropic.apiKey) {
-      return res.status(503).json({ error: 'Claude API key not configured. Set ANTHROPIC_API_KEY in .env' });
-    }
-
     const { image_base64, media_type } = req.body;
     if (!image_base64) {
       return res.status(400).json({ error: 'image_base64 is required' });
@@ -161,7 +187,7 @@ router.post('/scan-receipt', async (req, res) => {
       return res.status(400).json({ error: `media_type must be one of: ${VALID_MEDIA_TYPES.join(', ')}` });
     }
 
-    const raw = await callVisionModel(image_base64, mType, `You are a grocery receipt parser. Extract every food/grocery line item from this receipt photo.
+    const { raw, json } = await callVisionModel(image_base64, mType, `You are a grocery receipt parser. Extract every food/grocery line item from this receipt photo.
 Ignore totals, taxes, discounts, loyalty lines and non-food items.
 Return ONLY valid JSON (no markdown) shaped exactly as:
 {"items": [{
@@ -171,14 +197,13 @@ Return ONLY valid JSON (no markdown) shaped exactly as:
   "category_guess": "produce" | "dairy" | "meat" | "pantry" | "frozen" | "bakery" | "beverages" | "other",
   "estimated_shelf_life_days": 7,
   "confidence": 0.0
-}]}`) || '{}';
+}]}`, RECEIPT_ITEMS_SCHEMA);
 
-    const parsed = parseModelJson(raw, PARSE_FAILED);
-    if (parsed === PARSE_FAILED || parsed === null || typeof parsed !== 'object') {
+    if (json === PARSE_FAILED || json === null || typeof json !== 'object') {
       return res.status(422).json({ error: 'Vision model returned invalid JSON', raw_response: raw.slice(0, 500) });
     }
 
-    const items = Array.isArray(parsed.items) ? parsed.items : (Array.isArray(parsed) ? parsed : []);
+    const items = extractItems(json);
     res.json({ items, count: items.length });
   } catch (err) {
     console.error('[Vision] scan-receipt error', err);

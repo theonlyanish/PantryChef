@@ -307,7 +307,7 @@ export async function scanReceipt(payload) {
       throw new Error("Couldn't read that receipt. Try a clearer, well-lit photo of the itemized section.");
     }
     if (res.status === 503) {
-      throw new Error('Receipt scanning is unavailable — the server has no Claude API key configured (set ANTHROPIC_API_KEY in .env).');
+      throw new Error(data.error || 'Receipt scanning is unavailable: no vision backend is configured on the server.');
     }
     throw new Error(data.error || 'Receipt scan failed');
   }
