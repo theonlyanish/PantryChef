@@ -151,3 +151,25 @@ Notes:
 - With Tailscale you no longer need `HOST=0.0.0.0` or a firewall exception. Reverting to
   `127.0.0.1` closes the app to the rest of your Wi-Fi.
 - To stop publishing: `tailscale serve reset`.
+
+## Start Automatically at Logon (Windows)
+
+A per-user scheduled task keeps the server running without an open terminal. It launches
+`scripts/run-server.ps1` hidden at logon, which restarts Node if it ever exits and writes
+output to `data/logs/server.log`.
+
+```powershell
+# Register (or re-register after moving the project)
+powershell -ExecutionPolicy Bypass -File scripts/install-autostart.ps1
+
+# Start it right now without logging out
+Start-ScheduledTask -TaskName 'PantryChef Server'
+
+# Stop / remove
+Stop-ScheduledTask -TaskName 'PantryChef Server'
+Unregister-ScheduledTask -TaskName 'PantryChef Server' -Confirm:$false
+```
+
+After pulling code changes, run `npm run build` and then stop and start the task so the
+server picks up the new build. Do not also run `npm start` manually while the task is
+running; both would compete for port 3000.
