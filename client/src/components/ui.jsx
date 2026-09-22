@@ -85,12 +85,14 @@ export const SidebarItem = ({ icon: IconComp, label, active, onClick }) => (
 export const BottomNavItem = ({ icon: IconComp, label, active, onClick }) => (
   <button
     onClick={onClick}
-    className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-2xl px-2 py-2 transition-all ${
+    aria-label={label}
+    aria-current={active ? 'page' : undefined}
+    className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 transition-all ${
       active ? 'bg-teal-600 text-white shadow-lg shadow-teal-950/10' : 'text-slate-500'
     }`}
   >
-    <IconComp size={18} />
-    <span className="truncate text-[10px] font-black uppercase tracking-[0.22em]">{label}</span>
+    <IconComp size={20} />
+    <span className="max-w-full truncate text-[9px] font-black uppercase tracking-[0.06em]">{label}</span>
   </button>
 );
 

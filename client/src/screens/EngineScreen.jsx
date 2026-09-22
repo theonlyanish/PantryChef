@@ -41,16 +41,16 @@ const EngineScreen = ({
           Keep the practical path in front: pantry coverage and missing ingredients first, editable AI drafts second.
         </p>
       </div>
-      <div className="nav-surface inline-flex rounded-[24px] p-1">
+      <div className="nav-surface grid grid-cols-2 rounded-[24px] p-1 sm:inline-flex">
         <button
           onClick={() => setEngineMode('match')}
-          className={`rounded-[20px] px-5 py-3 text-xs font-black uppercase tracking-[0.2em] transition-all ${engineMode === 'match' ? 'bg-slate-900 text-white' : 'text-slate-500'}`}
+          className={`rounded-[20px] px-3 py-3 text-xs font-black uppercase tracking-[0.12em] transition-all sm:px-5 sm:tracking-[0.2em] ${engineMode === 'match' ? 'bg-slate-900 text-white' : 'text-slate-500'}`}
         >
           Cookable now
         </button>
         <button
           onClick={() => setEngineMode('ai')}
-          className={`rounded-[20px] px-5 py-3 text-xs font-black uppercase tracking-[0.2em] transition-all ${engineMode === 'ai' ? 'bg-slate-900 text-white' : 'text-slate-500'}`}
+          className={`rounded-[20px] px-3 py-3 text-xs font-black uppercase tracking-[0.12em] transition-all sm:px-5 sm:tracking-[0.2em] ${engineMode === 'ai' ? 'bg-slate-900 text-white' : 'text-slate-500'}`}
         >
           AI drafts
         </button>

@@ -51,7 +51,7 @@ const PantryScreen = ({
             className="field-shell w-full pl-11"
           />
         </div>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex">
           <button
             onClick={onOpenScanner}
             className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-600 transition-colors hover:border-teal-300 hover:text-teal-700"
@@ -87,7 +87,82 @@ const PantryScreen = ({
 
     {quickAddOpen && quickAddForm}
 
-    <Surface className="overflow-hidden">
+    {/* Phone layout: one card per batch. The table below is for md+ screens. */}
+    <div className="space-y-2 md:hidden">
+      {filteredInventory.map(item => {
+        const expiryMeta = getExpiryMeta(item.expiry_date);
+        const itemStateTone = item.state === 'opened'
+          ? 'bg-amber-50 text-amber-700 border-amber-200'
+          : 'bg-slate-100 text-slate-600 border-slate-200';
+        const unitLabel = item.unit_ucum !== '{count}' ? item.unit_ucum : 'count';
+
+        return (
+          <Surface key={item.id} className="p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="truncate font-black text-slate-900">{item.food_item_name}</div>
+                <div className="mt-1 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">
+                  {item.location || 'Kitchen'} · {item.tier}
+                </div>
+              </div>
+              <button
+                onClick={() => onDeleteItem(item.food_item_id ?? item.id, item.food_item_name)}
+                className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-300 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                title="Remove item"
+                aria-label={`Remove ${item.food_item_name}`}
+              >
+                <Icons.Trash size={16} />
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {editingBatch === item.id ? (
+                <input
+                  type="number"
+                  min="0"
+                  inputMode="decimal"
+                  defaultValue={item.quantity}
+                  autoFocus
+                  className="field-shell w-28 px-3 py-2"
+                  onBlur={e => {
+                    const newQty = Number(e.target.value);
+                    if (newQty !== item.quantity) onUpdateBatch(item.id, { quantity: newQty });
+                    else setEditingBatch(null);
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') e.target.blur();
+                    if (e.key === 'Escape') setEditingBatch(null);
+                  }}
+                />
+              ) : (
+                <button
+                  onClick={() => setEditingBatch(item.id)}
+                  className="rounded-full border border-slate-200 px-3 py-1.5 text-sm font-bold text-slate-600 transition-colors hover:border-teal-300 hover:text-teal-700"
+                  title="Edit quantity"
+                >
+                  {item.quantity} {unitLabel}
+                </button>
+              )}
+              <StatusBadge expiry={item.expiry_date} />
+              <span className="text-xs font-medium text-slate-500">{expiryMeta.short}</span>
+              <span className={`inline-flex rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] ${itemStateTone}`}>
+                {item.state || 'Tracked'}
+              </span>
+            </div>
+          </Surface>
+        );
+      })}
+
+      {filteredInventory.length === 0 && (
+        <Surface className="px-6 py-14 text-center">
+          <p className="text-lg font-black text-slate-900">
+            {pantrySearch ? 'No items match this search.' : 'No items in this location yet.'}
+          </p>
+          <p className="mt-2 text-sm text-slate-500">Add something quickly and it will appear here with its batch status.</p>
+        </Surface>
+      )}
+    </div>
+
+    <Surface className="hidden overflow-hidden md:block">
       <div className="max-h-[72vh] overflow-auto">
         <table className="min-w-full text-left">
           <thead>

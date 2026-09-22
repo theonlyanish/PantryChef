@@ -107,12 +107,12 @@ export default function App() {
   const [scannerOpen, setScannerOpen] = useState(false);
 
   const navItems = [
-    { key: 'home', label: 'Dashboard', icon: Icons.Dashboard },
+    { key: 'home', label: 'Home', icon: Icons.Dashboard },
     { key: 'pantry', label: 'Pantry', icon: Icons.Inventory },
     { key: 'generate', label: 'Engine', icon: Icons.Engine },
     { key: 'library', label: 'Library', icon: Icons.Vault },
     { key: 'shopping', label: 'Shop', icon: Icons.Cart },
-    { key: 'settings', label: 'Settings', icon: Icons.Gear }
+    { key: 'settings', label: 'Settings', short: 'Setup', icon: Icons.Gear }
   ];
 
   const showToast = useCallback((kind, message) => {
@@ -162,17 +162,20 @@ export default function App() {
     async function loadData() {
       try {
         setLoading(true);
-        const [batchesData, recipesData, cookableData, externalData, expiringData] = await Promise.all([
+        // External recipe suggestions hit a third-party API and can take
+        // several seconds; never hold the whole UI on them.
+        fetchExternalPantryRecipes(8)
+          .then(setExternalRecipes)
+          .catch(() => setExternalRecipes([]));
+        const [batchesData, recipesData, cookableData, expiringData] = await Promise.all([
           fetchPantryBatches(),
           fetchRecipes(),
           fetchCookableNow(6),
-          fetchExternalPantryRecipes(8),
           fetchExpiringSoon(7)
         ]);
         setInventory(batchesData);
         setRecipes(recipesData);
         setCookableRecipes(cookableData);
-        setExternalRecipes(externalData);
         setExpiringSoon(expiringData);
         refreshShopping();
         refreshPreferences();
@@ -188,6 +191,15 @@ export default function App() {
   useEffect(() => {
     if (quickAddOpen) quickAddInputRef.current?.focus();
   }, [quickAddOpen]);
+
+  // Home-screen shortcuts from the PWA manifest: /?action=scan or /?action=add
+  useEffect(() => {
+    const action = new URLSearchParams(window.location.search).get('action');
+    if (!action) return;
+    if (action === 'scan') { setActiveTab('pantry'); setScannerOpen(true); }
+    if (action === 'add') { setActiveTab('pantry'); setQuickAddOpen(true); }
+    window.history.replaceState({}, '', window.location.pathname);
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -698,20 +710,34 @@ export default function App() {
       </nav>
 
       {!selectedRecipe && (
-        <div className="sticky top-0 z-20 px-4 pt-4 lg:hidden">
+        <div className="sticky top-0 z-20 px-4 pt-[calc(1rem+env(safe-area-inset-top))] lg:hidden">
           <div className="nav-surface rounded-[28px] px-4 py-4">
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="truncate text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">PantryChef</p>
                 <h1 className="truncate text-2xl font-black text-slate-900">{activeNavLabel}</h1>
               </div>
-              <button
-                onClick={() => setQuickAddOpen(v => !v)}
-                className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-900 text-white"
-                title="Quick add"
-              >
-                <Icons.Plus size={18} />
-              </button>
+              <div className="flex shrink-0 gap-2">
+                <button
+                  onClick={() => setScannerOpen(true)}
+                  className="flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-700"
+                  title="Scan pantry or receipt"
+                  aria-label="Scan pantry or receipt"
+                >
+                  <Icons.Camera size={18} />
+                </button>
+                <button
+                  onClick={() => {
+                    if (activeTab !== 'home' && activeTab !== 'pantry') setActiveTab('pantry');
+                    setQuickAddOpen(v => !v);
+                  }}
+                  className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-900 text-white"
+                  title="Quick add"
+                  aria-label="Quick add"
+                >
+                  <Icons.Plus size={18} />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -845,13 +871,13 @@ export default function App() {
       </main>
 
       {!selectedRecipe && (
-        <div className="fixed bottom-3 left-3 right-3 z-20 lg:hidden">
-          <div className="nav-surface flex gap-2 rounded-[28px] p-2">
+        <div className="fixed bottom-3 left-3 right-3 z-20 pb-[env(safe-area-inset-bottom)] lg:hidden">
+          <div className="nav-surface flex gap-1 rounded-[28px] p-1.5">
             {navItems.map(item => (
               <BottomNavItem
                 key={item.key}
                 icon={item.icon}
-                label={item.label}
+                label={item.short || item.label}
                 active={activeTab === item.key}
                 onClick={() => handleNavigate(item.key)}
               />

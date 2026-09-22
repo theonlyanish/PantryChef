@@ -23,10 +23,10 @@ const CookMode = ({ recipe, onClose, onFinish }) => {
         </button>
       </div>
 
-      <div className="flex-1 flex items-center justify-center p-12">
+      <div className="flex-1 flex items-center justify-center overflow-auto p-6 md:p-12">
         <div className="max-w-2xl text-center space-y-8">
-          <span className="text-8xl font-black text-slate-700">{String(cookStep + 1).padStart(2, '0')}</span>
-          <p className="text-2xl font-medium leading-relaxed">{step.text}</p>
+          <span className="text-6xl font-black text-slate-700 md:text-8xl">{String(cookStep + 1).padStart(2, '0')}</span>
+          <p className="text-xl font-medium leading-relaxed md:text-2xl">{step.text}</p>
           {step.timer_seconds && (
             <div className="inline-flex items-center gap-2 bg-slate-800 px-6 py-3 rounded-xl">
               <Icons.Clock size={18} />

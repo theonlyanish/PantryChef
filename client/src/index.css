@@ -25,6 +25,23 @@
     overflow-x: hidden;
   }
 
+  /* Installed PWA: keep content clear of notches and rounded corners. */
+  @supports (padding: env(safe-area-inset-left)) {
+    body {
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+    }
+  }
+
+  /* Prevent iOS Safari from auto-zooming into inputs smaller than 16px. */
+  @media (max-width: 640px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+
   * {
     box-sizing: border-box;
   }

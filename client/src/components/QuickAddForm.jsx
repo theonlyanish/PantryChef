@@ -14,7 +14,7 @@ const QuickAddForm = ({
     <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 md:flex-row md:items-end md:justify-between">
       <div>
         <p className="section-kicker">Quick add</p>
-        <h2 className="mt-3 text-3xl font-black text-slate-900">Capture before you forget</h2>
+        <h2 className="mt-2 text-2xl font-black text-slate-900 md:mt-3 md:text-3xl">Capture before you forget</h2>
       </div>
       <button
         type="button"
@@ -25,13 +25,13 @@ const QuickAddForm = ({
       </button>
     </div>
 
-    <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1.6fr)_210px_210px_150px]">
+    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_210px_210px_150px]">
       <AutosuggestInput
         inputRef={inputRef}
         value={name}
         onChange={onNameChange}
         placeholder="Add ingredient, staple, or opened item"
-        className="field-shell w-full"
+        className="field-shell w-full sm:col-span-2 lg:col-span-1"
       />
       <select
         value={location}
@@ -49,7 +49,7 @@ const QuickAddForm = ({
         onChange={e => onExpiryChange(e.target.value)}
         className="field-shell w-full"
       />
-      <button type="submit" className="rounded-2xl bg-slate-900 px-4 py-3 text-sm font-black text-white transition-colors hover:bg-black">
+      <button type="submit" className="rounded-2xl bg-slate-900 px-4 py-3 text-sm font-black text-white transition-colors hover:bg-black sm:col-span-2 lg:col-span-1">
         Add item
       </button>
     </div>
