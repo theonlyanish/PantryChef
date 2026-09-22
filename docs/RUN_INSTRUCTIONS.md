@@ -123,3 +123,31 @@ Notes:
 - Offline caching via the service worker only activates over HTTPS or `localhost`. Over plain
   `http://<lan-ip>` the app still works but is not cached. For HTTPS, a tool such as Tailscale
   (which also gives access away from home) or `mkcert` is the simplest route.
+
+## HTTPS and Remote Access with Tailscale
+
+Tailscale gives the PC a stable private hostname, a valid HTTPS certificate, and lets your phone
+reach the app away from home. HTTPS also enables the service worker, so the installed app caches
+its shell and loads instantly.
+
+1. Install Tailscale on the PC and sign in:
+   ```powershell
+   winget install tailscale.tailscale
+   ```
+2. In the Tailscale admin console (DNS page), enable **MagicDNS** and **HTTPS Certificates**.
+3. Start PantryChef as usual (`npm start`). It can stay bound to `127.0.0.1`; Tailscale proxies to it.
+4. Publish port 3000 over HTTPS on your tailnet:
+   ```powershell
+   tailscale serve --bg 3000
+   ```
+   Tailscale prints a URL like `https://<pc-name>.<tailnet>.ts.net`. The `--bg` flag makes it
+   persist across reboots.
+5. Install Tailscale on the phone, sign in with the same account, and open that URL. Add it to the
+   home screen; it will now launch even when you are away from home Wi-Fi.
+
+Notes:
+
+- Only devices signed into your tailnet can reach the URL. `API_TOKEN` is still a good idea.
+- With Tailscale you no longer need `HOST=0.0.0.0` or a firewall exception. Reverting to
+  `127.0.0.1` closes the app to the rest of your Wi-Fi.
+- To stop publishing: `tailscale serve reset`.
