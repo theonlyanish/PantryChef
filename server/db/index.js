@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { runV2Migration } from './migrate_v2.js';
+import { runNutritionSeed } from './seed_nutrition.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dbPath = process.env.DATABASE_PATH || join(process.cwd(), 'data', 'pantry.sqlite');
@@ -55,6 +56,8 @@ export async function initDb() {
     configurePragmas(database);
     applySchema(database);
     runV2Migration(database);
+    const seed = runNutritionSeed(database);
+    if (seed.applied) console.log('[DB] Nutrition reference seeded', { version: seed.version, rows: seed.upserted });
     console.log('[DB] Database ready');
     db = database;
     return db;

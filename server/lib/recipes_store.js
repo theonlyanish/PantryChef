@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { normalizeCanonical } from '../db/migrate_v2.js';
 import { runInTransaction } from '../db/index.js';
-import { normalizeUcum, parseQuantity } from './ucum.js';
+import { normalizeUcum, parseQuantity, toBase } from './ucum.js';
 
 function nowSql() {
   // Match SQLite's datetime('now') format ('YYYY-MM-DD HH:MM:SS', UTC) so string
@@ -38,13 +38,19 @@ function normalizeIngredientInput(input, index) {
   const rawText =
     String(input.raw_text || `${input.quantity ?? ''} ${input.unit || input.unit_ucum || ''} ${name}`).trim();
 
+  // Persist in base units (g / ml / {count}) with the quantity scaled to match,
+  // so "2 cups" becomes 480 ml rather than 2 ml. raw_text keeps the original.
+  const rawQty = parseQuantity(input.quantity);
+  const rawUnit = input.unit_ucum || input.unit || '{count}';
+  const base = rawQty != null ? toBase(rawQty, rawUnit) : null;
+
   return {
     id: input.id || randomUUID(),
     position: Number(input.position) || (index + 1),
     raw_text: rawText,
     food_item_name: name || null,
-    quantity: parseQuantity(input.quantity),
-    unit_ucum: normalizeUcum(input.unit_ucum || input.unit || '{count}'),
+    quantity: base ? base.quantity : rawQty,
+    unit_ucum: base ? base.unit : normalizeUcum(rawUnit),
     optional: input.optional ? 1 : 0
   };
 }

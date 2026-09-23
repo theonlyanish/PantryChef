@@ -2,6 +2,60 @@ import React from 'react';
 import { Icons } from './icons';
 import { Surface } from './ui';
 
+const MACROS = [
+  { key: 'kcal', label: 'Calories', unit: '' },
+  { key: 'protein_g', label: 'Protein', unit: 'g' },
+  { key: 'carbs_g', label: 'Carbs', unit: 'g' },
+  { key: 'fat_g', label: 'Fat', unit: 'g' },
+  { key: 'fibre_g', label: 'Fibre', unit: 'g' }
+];
+
+/**
+ * Per-serving macro strip. Values are computed server-side from ingredient
+ * reference data, so this only renders what it is given and is honest about
+ * how much of the recipe was actually counted.
+ */
+function NutritionStrip({ nutrition }) {
+  if (!nutrition || nutrition.confidence === 'none') return null;
+  const per = nutrition.per_serving || {};
+  const partial = nutrition.counted_count < nutrition.total_count;
+  const lowConfidence = nutrition.confidence === 'low';
+
+  return (
+    <div className="rounded-3xl border border-slate-200/70 bg-white/80 px-5 py-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="section-kicker">Per serving</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {(partial || lowConfidence) && (
+            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-amber-700">
+              Estimate
+            </span>
+          )}
+          <span className="text-[11px] font-semibold text-slate-400">
+            Based on {nutrition.counted_count} of {nutrition.total_count} ingredients
+          </span>
+        </div>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {MACROS.map(m => (
+          <div key={m.key} className={`rounded-2xl px-3 py-3 ${m.key === 'protein_g' ? 'bg-teal-50' : 'bg-slate-50'}`}>
+            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">{m.label}</p>
+            <p className={`mt-1 text-xl font-black ${m.key === 'protein_g' ? 'text-teal-700' : 'text-slate-900'}`}>
+              {Math.round(per[m.key] ?? 0)}<span className="ml-0.5 text-xs font-bold text-slate-400">{m.unit}</span>
+            </p>
+          </div>
+        ))}
+      </div>
+      {partial && nutrition.uncounted?.length > 0 && (
+        <p className="mt-3 text-xs text-slate-400">
+          Not counted: {nutrition.uncounted.slice(0, 4).map(u => u.ingredient).join(', ')}
+          {nutrition.uncounted.length > 4 ? ` +${nutrition.uncounted.length - 4} more` : ''}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // ============================
 // Recipe Detail view
 // ============================
@@ -142,6 +196,8 @@ const RecipeDetail = ({
             <p className="mt-2 text-2xl font-black text-slate-900">{recipe.missing_ingredients?.length || 0}</p>
           </div>
         </div>
+
+        <NutritionStrip nutrition={recipe.nutrition} />
 
         <Surface className="p-6 md:p-8">
           <p className="section-kicker">Steps</p>

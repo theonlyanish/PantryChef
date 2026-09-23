@@ -15,6 +15,7 @@ import {
   parseRecipeFromPaste
 } from '../lib/import_parsers.js';
 import { computeCookabilityForRecipe } from '../lib/cookability.js';
+import { computeNutritionForRecipe } from '../lib/nutrition.js';
 
 const router = Router();
 
@@ -240,11 +241,28 @@ router.get('/:id/cookability', (req, res) => {
   }
 });
 
+// GET /api/recipes/:id/nutrition - deterministic macros from ingredient reference data
+router.get('/:id/nutrition', (req, res) => {
+  try {
+    const nutrition = computeNutritionForRecipe(db, req.params.id);
+    if (!nutrition) return res.status(404).json({ error: 'Recipe not found' });
+    res.json(nutrition);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/recipes/:id
 router.get('/:id', (req, res) => {
   try {
     const recipe = loadRecipeDetails(db, req.params.id);
     if (!recipe) return res.status(404).json({ error: 'Recipe not found' });
+    try {
+      recipe.nutrition = computeNutritionForRecipe(db, req.params.id);
+    } catch (nutritionErr) {
+      console.warn('[Recipes] nutrition calc failed', nutritionErr.message);
+      recipe.nutrition = null;
+    }
     res.json(recipe);
   } catch (err) {
     res.status(500).json({ error: err.message });

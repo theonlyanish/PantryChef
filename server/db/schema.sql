@@ -225,3 +225,48 @@ BEGIN
   SET ingredients_text = COALESCE((SELECT group_concat(raw_text, ' ') FROM recipe_ingredient WHERE recipe_id = OLD.recipe_id), '')
   WHERE recipe_id = OLD.recipe_id;
 END;
+
+-- ---------------------------------------------------------------------------
+-- Nutrition (per 100 g of edible portion)
+-- nutrition_ref is seeded reference data keyed by name + aliases.
+-- food_item_nutrition holds a resolved link and/or per-item user overrides.
+-- Recipe macros are never stored; they are computed from ingredients.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS nutrition_ref (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  aliases_json TEXT NOT NULL DEFAULT '[]',
+  kcal REAL NOT NULL DEFAULT 0,
+  protein_g REAL NOT NULL DEFAULT 0,
+  carbs_g REAL NOT NULL DEFAULT 0,
+  fat_g REAL NOT NULL DEFAULT 0,
+  fibre_g REAL NOT NULL DEFAULT 0,
+  grams_per_count REAL,
+  grams_per_ml REAL,
+  source TEXT NOT NULL DEFAULT 'seed',
+  seed_version INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_nutrition_ref_name ON nutrition_ref(name);
+
+CREATE TABLE IF NOT EXISTS nutrition_alias (
+  alias TEXT PRIMARY KEY,
+  nutrition_ref_id TEXT NOT NULL REFERENCES nutrition_ref(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS food_item_nutrition (
+  food_item_id TEXT PRIMARY KEY REFERENCES food_item(id) ON DELETE CASCADE,
+  nutrition_ref_id TEXT REFERENCES nutrition_ref(id) ON DELETE SET NULL,
+  kcal REAL,
+  protein_g REAL,
+  carbs_g REAL,
+  fat_g REAL,
+  fibre_g REAL,
+  grams_per_count REAL,
+  grams_per_ml REAL,
+  source TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user', 'label_scan', 'ai_estimate', 'seed')),
+  confidence REAL NOT NULL DEFAULT 1.0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
