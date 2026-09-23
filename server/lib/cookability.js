@@ -1,6 +1,7 @@
 import { normalizeCanonical } from '../db/migrate_v2.js';
 import { daysUntil } from './pantry.js';
 import { normalizeUcum, toBase } from './ucum.js';
+import { computeNutritionForRecipe } from './nutrition.js';
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -206,12 +207,46 @@ export function computeCookabilityForRecipe(db, recipeId) {
   };
 }
 
-export function listCookableRecipes(db, limit = 10) {
+export const COOKABLE_SORTS = ['score', 'protein'];
+
+/**
+ * Rank recipes for "Cookable Now".
+ * sort = 'score'   : cookability score (default), protein as tiebreak
+ * sort = 'protein' : protein per serving desc, cookability score as tiebreak
+ * Every result carries a compact `nutrition` summary so the UI can show
+ * protein without a second request.
+ */
+export function listCookableRecipes(db, limit = 10, { sort = 'score' } = {}) {
   const rows = db.prepare('SELECT id FROM recipe ORDER BY updated_at DESC').all();
   const scored = rows
-    .map((row) => computeCookabilityForRecipe(db, row.id))
-    .filter(Boolean)
-    .sort((a, b) => b.final_score - a.final_score);
+    .map((row) => {
+      const result = computeCookabilityForRecipe(db, row.id);
+      if (!result) return null;
+      let nutrition = null;
+      try {
+        nutrition = computeNutritionForRecipe(db, row.id);
+      } catch {
+        nutrition = null;
+      }
+      result.nutrition = nutrition && nutrition.confidence !== 'none'
+        ? {
+          protein_g: nutrition.per_serving.protein_g,
+          kcal: nutrition.per_serving.kcal,
+          confidence: nutrition.confidence,
+          counted_count: nutrition.counted_count,
+          total_count: nutrition.total_count
+        }
+        : null;
+      return result;
+    })
+    .filter(Boolean);
+
+  const protein = (r) => r.nutrition?.protein_g ?? -1;
+  if (sort === 'protein') {
+    scored.sort((a, b) => (protein(b) - protein(a)) || (b.final_score - a.final_score));
+  } else {
+    scored.sort((a, b) => (b.final_score - a.final_score) || (protein(b) - protein(a)));
+  }
 
   return scored.slice(0, limit);
 }

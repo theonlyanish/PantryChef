@@ -61,6 +61,9 @@ export default function App() {
   // Engine state
   const [engineMode, setEngineMode] = useState('match');
   const [onlyPantryReady, setOnlyPantryReady] = useState(false);
+  // 'score' (cookability) or 'protein' (protein per serving, deterministic from ingredient data)
+  const [cookableSort, setCookableSort] = useState('score');
+  const cookableSortMounted = useRef(false);
   const [genMode, setGenMode] = useState('use_what_i_have');
   const [genHero, setGenHero] = useState('');
   const [genServings, setGenServings] = useState(2);
@@ -122,7 +125,7 @@ export default function App() {
   const refreshInventory = useCallback(async () => {
     const [batchesData, cookableData, externalData, expiringData] = await Promise.all([
       fetchPantryBatches(),
-      fetchCookableNow(6),
+      fetchCookableNow(6, cookableSort),
       fetchExternalPantryRecipes(8),
       fetchExpiringSoon(7)
     ]);
@@ -131,17 +134,28 @@ export default function App() {
     setExternalRecipes(externalData);
     setExpiringSoon(expiringData);
     return batchesData;
-  }, []);
+  }, [cookableSort]);
 
   const refreshRecipes = useCallback(async (search = '') => {
     const [recipesData, cookableData] = await Promise.all([
       fetchRecipes(search),
-      fetchCookableNow(6)
+      fetchCookableNow(6, cookableSort)
     ]);
     setRecipes(recipesData);
     setCookableRecipes(cookableData);
     return recipesData;
-  }, []);
+  }, [cookableSort]);
+
+  // Re-rank Cookable Now when the sort changes (initial load already fetched it).
+  useEffect(() => {
+    if (!cookableSortMounted.current) {
+      cookableSortMounted.current = true;
+      return;
+    }
+    fetchCookableNow(6, cookableSort)
+      .then(setCookableRecipes)
+      .catch(() => { /* keep the previous list */ });
+  }, [cookableSort]);
 
   const refreshShopping = useCallback(async () => {
     try {
@@ -170,7 +184,7 @@ export default function App() {
         const [batchesData, recipesData, cookableData, expiringData] = await Promise.all([
           fetchPantryBatches(),
           fetchRecipes(),
-          fetchCookableNow(6),
+          fetchCookableNow(6, cookableSort),
           fetchExpiringSoon(7)
         ]);
         setInventory(batchesData);
@@ -797,6 +811,8 @@ export default function App() {
                   setEngineMode={setEngineMode}
                   onlyPantryReady={onlyPantryReady}
                   setOnlyPantryReady={setOnlyPantryReady}
+                  cookableSort={cookableSort}
+                  setCookableSort={setCookableSort}
                   genMode={genMode}
                   setGenMode={setGenMode}
                   genHero={genHero}

@@ -3,7 +3,7 @@
  */
 import { Router } from 'express';
 import { db } from '../db/index.js';
-import { listCookableRecipes } from '../lib/cookability.js';
+import { listCookableRecipes, COOKABLE_SORTS } from '../lib/cookability.js';
 import { completeJson, describeProviders, PARSE_FAILED } from '../lib/ai_provider.js';
 
 const router = Router();
@@ -156,12 +156,13 @@ Do not include markdown.${prefsContext}`;
   return recipes.filter((r) => r && typeof r.title === 'string');
 }
 
-// GET /api/generate/cookable-now?limit=10
+// GET /api/generate/cookable-now?limit=10&sort=score|protein
 router.get('/cookable-now', (req, res) => {
   try {
     const limit = Math.max(1, Math.min(30, Number(req.query.limit) || 10));
-    const scored = listCookableRecipes(db, limit);
-    res.json({ recipes: scored });
+    const sort = COOKABLE_SORTS.includes(String(req.query.sort)) ? String(req.query.sort) : 'score';
+    const scored = listCookableRecipes(db, limit, { sort });
+    res.json({ recipes: scored, sort });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

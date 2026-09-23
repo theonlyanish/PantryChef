@@ -133,9 +133,16 @@ const HomeScreen = ({
                     {recipe.coverage_percent}% in pantry / {recipe.missing_ingredients?.length || 0} missing / {recipe.estimated_minutes || '?'} min
                   </p>
                 </div>
-                <span className="inline-flex rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-black uppercase tracking-[0.16em] text-emerald-700">
-                  Score {recipe.final_score}%
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {recipe.nutrition && (
+                    <span className="inline-flex rounded-full bg-teal-50 px-3 py-1 text-[11px] font-black uppercase tracking-[0.16em] text-teal-700">
+                      {Math.round(recipe.nutrition.protein_g)}g protein
+                    </span>
+                  )}
+                  <span className="inline-flex rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-black uppercase tracking-[0.16em] text-emerald-700">
+                    Score {recipe.final_score}%
+                  </span>
+                </div>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                 <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${Math.min(100, recipe.final_score || 0)}%` }} />

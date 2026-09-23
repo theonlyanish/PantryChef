@@ -130,8 +130,9 @@ export async function generateDraftRecipes(payload) {
   return data.recipes || [];
 }
 
-export async function fetchCookableNow(limit = 10) {
-  const res = await apiFetch(`${API_BASE}/generate/cookable-now?limit=${limit}`);
+export async function fetchCookableNow(limit = 10, sort = 'score') {
+  const params = new URLSearchParams({ limit: String(limit), sort });
+  const res = await apiFetch(`${API_BASE}/generate/cookable-now?${params}`);
   if (!res.ok) throw new Error('Failed to fetch cookable recipes');
   const data = await res.json();
   return data.recipes || [];

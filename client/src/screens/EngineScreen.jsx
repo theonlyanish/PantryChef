@@ -9,6 +9,8 @@ const EngineScreen = ({
   setEngineMode,
   onlyPantryReady,
   setOnlyPantryReady,
+  cookableSort = 'score',
+  setCookableSort = () => {},
   genMode,
   setGenMode,
   genHero,
@@ -75,6 +77,31 @@ const EngineScreen = ({
             >
               {onlyPantryReady ? 'Only have ingredients / On' : 'Only have ingredients / Off'}
             </button>
+
+            <p className="mt-5 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">Rank by</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {[
+                { key: 'score', label: 'Cookability' },
+                { key: 'protein', label: 'Protein' }
+              ].map(option => (
+                <button
+                  key={option.key}
+                  onClick={() => setCookableSort(option.key)}
+                  className={`rounded-2xl border px-3 py-2.5 text-sm font-black transition-all ${
+                    cookableSort === option.key
+                      ? 'border-teal-200 bg-teal-50 text-teal-700'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {cookableSort === 'protein' && (
+              <p className="mt-2 text-xs text-slate-400">
+                Protein per serving, computed from ingredient reference data. Recipes with unknown ingredients rank last.
+              </p>
+            )}
 
             <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
               <div className="rounded-3xl border border-slate-200/70 bg-white px-4 py-4">
@@ -258,6 +285,15 @@ const EngineScreen = ({
                             <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-black uppercase tracking-[0.16em] text-emerald-700">
                               {recipe.final_score}%
                             </span>
+                            {recipe.nutrition && (
+                              <span
+                                className="rounded-full bg-teal-50 px-3 py-1 text-[11px] font-black uppercase tracking-[0.16em] text-teal-700"
+                                title={`Per serving, based on ${recipe.nutrition.counted_count} of ${recipe.nutrition.total_count} ingredients`}
+                              >
+                                {Math.round(recipe.nutrition.protein_g)}g protein
+                                {recipe.nutrition.confidence !== 'high' ? ' ~' : ''}
+                              </span>
+                            )}
                           </div>
                           <p className="mt-2 text-sm text-slate-500">
                             {recipe.coverage_percent}% in pantry / {recipe.estimated_minutes || '?'} min / {recipe.difficulty || 'medium'}

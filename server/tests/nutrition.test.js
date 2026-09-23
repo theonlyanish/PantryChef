@@ -170,3 +170,57 @@ test('GET /api/recipes/:id includes nutrition', async () => {
     server.close();
   }
 });
+
+test('cookable-now attaches nutrition and supports sort=protein', async () => {
+  const db = await openDb();
+  const { insertRecipeWithChildren } = await import('../lib/recipes_store.js');
+  const { listCookableRecipes } = await import('../lib/cookability.js');
+
+  // Both recipes are fully uncookable (empty pantry) so score ties; protein must break it.
+  const saladId = insertRecipeWithChildren(db, {
+    title: 'Garden salad',
+    servings: 2,
+    ingredients: [
+      { raw_text: '200g lettuce', food_item_name: 'lettuce', quantity: 200, unit_ucum: 'g' },
+      { raw_text: '1 cucumber', food_item_name: 'cucumber', quantity: 1, unit_ucum: '{count}' }
+    ],
+    steps: [{ text: 'Toss.' }]
+  });
+  const steakId = insertRecipeWithChildren(db, {
+    title: 'Steak and eggs',
+    servings: 1,
+    ingredients: [
+      { raw_text: '250g steak', food_item_name: 'steak', quantity: 250, unit_ucum: 'g' },
+      { raw_text: '2 eggs', food_item_name: 'eggs', quantity: 2, unit_ucum: '{count}' }
+    ],
+    steps: [{ text: 'Fry.' }]
+  });
+
+  const byProtein = listCookableRecipes(db, 10, { sort: 'protein' });
+  // The in-memory DB is shared across tests in this file, so assert relative order.
+  assert.equal(byProtein[0].recipe_id, steakId);
+  assert.equal(byProtein[byProtein.length - 1].recipe_id, saladId);
+  assert.ok(byProtein[0].nutrition.protein_g > 60, `steak+eggs protein ${byProtein[0].nutrition.protein_g}`);
+  assert.equal(byProtein[0].nutrition.counted_count, 2);
+
+  const byScore = listCookableRecipes(db, 10);
+  assert.ok(byScore.length >= 2);
+  assert.ok(byScore.every((r) => r.nutrition && typeof r.nutrition.protein_g === 'number'));
+
+  // Unknown sort values fall back to score via the route.
+  const { default: express } = await import('express');
+  const { default: generateRouter } = await import('../routes/generate.js');
+  const app = express();
+  app.use('/api/generate', generateRouter);
+  const server = await new Promise((res) => { const s = app.listen(0, () => res(s)); });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const bad = await fetch(`${base}/api/generate/cookable-now?sort=nonsense`).then((r) => r.json());
+    assert.equal(bad.sort, 'score');
+    const good = await fetch(`${base}/api/generate/cookable-now?sort=protein`).then((r) => r.json());
+    assert.equal(good.sort, 'protein');
+    assert.equal(good.recipes[0].recipe_id, steakId);
+  } finally {
+    server.close();
+  }
+});
