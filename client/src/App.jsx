@@ -31,6 +31,7 @@ import { SidebarItem, BottomNavItem, getDaysUntil } from './components/ui';
 import QuickAddForm from './components/QuickAddForm';
 import CookMode from './components/CookMode';
 import CookedDialog from './components/CookedDialog';
+import NutritionEditor from './components/NutritionEditor';
 import PhotoScanner from './components/PhotoScanner';
 import RecipeDetail from './components/RecipeDetail';
 import HomeScreen from './screens/HomeScreen';
@@ -64,6 +65,8 @@ export default function App() {
   // 'score' (cookability) or 'protein' (protein per serving, deterministic from ingredient data)
   const [cookableSort, setCookableSort] = useState('score');
   const cookableSortMounted = useRef(false);
+  // Ingredient whose food item is open in the nutrition editor (null = closed)
+  const [nutritionEditIngredient, setNutritionEditIngredient] = useState(null);
   const [genMode, setGenMode] = useState('use_what_i_have');
   const [genHero, setGenHero] = useState('');
   const [genServings, setGenServings] = useState(2);
@@ -667,6 +670,21 @@ export default function App() {
         />
       )}
 
+      {nutritionEditIngredient?.food_item_id && (
+        <NutritionEditor
+          foodItemId={nutritionEditIngredient.food_item_id}
+          ingredientLabel={nutritionEditIngredient.food_item_name || nutritionEditIngredient.raw_text}
+          onClose={() => setNutritionEditIngredient(null)}
+          onSaved={async () => {
+            // Macros changed for every recipe using this item: refresh the open
+            // recipe's strip and the Cookable Now protein chips.
+            if (selectedRecipe) await handleRecipeSelect(selectedRecipe);
+            fetchCookableNow(6, cookableSort).then(setCookableRecipes).catch(() => {});
+            showToast('success', 'Nutrition saved');
+          }}
+        />
+      )}
+
       {cookedDialogOpen && selectedRecipe && (
         <CookedDialog
           recipe={selectedRecipe}
@@ -770,6 +788,7 @@ export default function App() {
               onNeverSuggest={handleNeverSuggest}
               onStartCook={() => setCookMode(true)}
               onCooked={() => setCookedDialogOpen(true)}
+              onEditNutrition={(ingredient) => setNutritionEditIngredient(ingredient)}
             />
           ) : (
             <>

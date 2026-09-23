@@ -68,7 +68,8 @@ const RecipeDetail = ({
   onMoreLikeThis,
   onNeverSuggest,
   onStartCook,
-  onCooked
+  onCooked,
+  onEditNutrition
 }) => (
   <div className="space-y-6 pb-20 animate-in fade-in duration-300">
     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -156,15 +157,27 @@ const RecipeDetail = ({
             ));
 
             return (
-              <div key={ingredient.id || ingredient.name || ingredient.raw_text} className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/70 bg-white px-4 py-3">
+              <div key={ingredient.id || ingredient.name || ingredient.raw_text} className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/70 bg-white px-4 py-3">
                 <span className="text-sm font-medium text-slate-700">
                   {ingredient.raw_text || ingredient.food_item_name || ingredient.name}
                 </span>
-                {isMissing && (
-                  <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-amber-700">
-                    Need
-                  </span>
-                )}
+                <span className="flex items-center gap-2">
+                  {isMissing && (
+                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-amber-700">
+                      Need
+                    </span>
+                  )}
+                  {onEditNutrition && ingredient.food_item_id && (
+                    <button
+                      type="button"
+                      onClick={() => onEditNutrition(ingredient)}
+                      title="Edit nutrition for this ingredient"
+                      className="rounded-full px-2 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-slate-300 transition-colors hover:bg-teal-50 hover:text-teal-700 group-hover:text-slate-500"
+                    >
+                      Macros
+                    </button>
+                  )}
+                </span>
               </div>
             );
           })}

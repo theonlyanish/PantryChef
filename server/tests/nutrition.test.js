@@ -224,3 +224,69 @@ test('cookable-now attaches nutrition and supports sort=protein', async () => {
     server.close();
   }
 });
+
+test('nutrition override routes: read, upsert, validate, delete, search', async () => {
+  const db = await openDb();
+  const { default: express } = await import('express');
+  const { default: nutritionRouter } = await import('../routes/nutrition.js');
+  const app = express();
+  app.use(express.json());
+  app.use('/api/nutrition', nutritionRouter);
+  const server = await new Promise((res) => { const s = app.listen(0, () => res(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const json = (r) => r.json();
+  try {
+    const id = insertFoodItem(db, 'greek yoghurt');
+
+    // Seed-resolved, no override.
+    let body = await fetch(`${base}/api/nutrition/food-items/${id}`).then(json);
+    assert.equal(body.override, null);
+    assert.equal(body.resolved.matched, 'greek yoghurt');
+    assert.equal(body.resolved.protein_g, 9);
+
+    // Partial override: protein only; other fields fall back to the reference row.
+    let res = await fetch(`${base}/api/nutrition/food-items/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protein_g: 10.5, source: 'label_scan' })
+    });
+    assert.equal(res.status, 200);
+    body = await res.json();
+    assert.equal(body.override.source, 'label_scan');
+    assert.equal(body.override.ref_name, 'greek yoghurt');
+    assert.equal(body.resolved.protein_g, 10.5);
+    assert.equal(body.resolved.kcal, 97, 'kcal falls back to reference');
+    assert.equal(body.resolved.grams_per_ml, 1.03, 'density falls back to reference');
+
+    // Validation.
+    res = await fetch(`${base}/api/nutrition/food-items/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protein_g: -1 })
+    });
+    assert.equal(res.status, 400);
+    res = await fetch(`${base}/api/nutrition/food-items/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grams_per_count: 170 })
+    });
+    assert.equal(res.status, 400, 'at least one macro is required');
+
+    // 404 for unknown food item.
+    res = await fetch(`${base}/api/nutrition/food-items/nope`);
+    assert.equal(res.status, 404);
+
+    // Delete reverts to seed.
+    body = await fetch(`${base}/api/nutrition/food-items/${id}`, { method: 'DELETE' }).then(json);
+    assert.equal(body.removed, true);
+    assert.equal(body.override, null);
+    assert.equal(body.resolved.protein_g, 9);
+
+    // Search hits aliases and prefers exact matches.
+    body = await fetch(`${base}/api/nutrition/search?q=chickpea`).then(json);
+    assert.ok(body.results.length > 0);
+    assert.equal(body.results[0].name, 'chickpeas');
+  } finally {
+    server.close();
+  }
+});

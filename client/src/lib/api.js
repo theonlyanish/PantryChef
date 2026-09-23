@@ -314,3 +314,29 @@ export async function scanReceipt(payload) {
   }
   return data;
 }
+
+// --- Nutrition overrides ------------------------------------------------------
+
+export async function fetchFoodItemNutrition(foodItemId) {
+  const res = await apiFetch(`${API_BASE}/nutrition/food-items/${foodItemId}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to load nutrition');
+  return data;
+}
+
+export async function saveFoodItemNutrition(foodItemId, values) {
+  const res = await apiFetch(`${API_BASE}/nutrition/food-items/${foodItemId}`, {
+    method: 'PUT',
+    body: JSON.stringify(values)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to save nutrition');
+  return data;
+}
+
+export async function resetFoodItemNutrition(foodItemId) {
+  const res = await apiFetch(`${API_BASE}/nutrition/food-items/${foodItemId}`, { method: 'DELETE' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to reset nutrition');
+  return data;
+}
