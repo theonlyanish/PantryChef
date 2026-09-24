@@ -6,3 +6,5 @@ data/
 .DS_Store
 Thumbs.db
 *.log
+app-config.json
+dist-electron/
