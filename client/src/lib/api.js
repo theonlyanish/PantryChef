@@ -403,3 +403,38 @@ export async function scanNutritionPanel(imageBase64, mediaType = 'image/jpeg') 
   }
   return data;
 }
+
+// --- Weekly plan --------------------------------------------------------------
+
+async function planJson(res, fallback) {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || fallback);
+  return data;
+}
+
+export async function fetchPlanWeek(start) {
+  const q = start ? `?start=${encodeURIComponent(start)}` : '';
+  return planJson(await apiFetch(`${API_BASE}/plan${q}`), 'Failed to load plan');
+}
+
+export async function addPlanEntry(entry) {
+  return planJson(await apiFetch(`${API_BASE}/plan`, { method: 'POST', body: JSON.stringify(entry) }), 'Failed to add to plan');
+}
+
+export async function updatePlanEntry(id, updates) {
+  return planJson(await apiFetch(`${API_BASE}/plan/${id}`, { method: 'PATCH', body: JSON.stringify(updates) }), 'Failed to update plan');
+}
+
+export async function deletePlanEntry(id) {
+  return planJson(await apiFetch(`${API_BASE}/plan/${id}`, { method: 'DELETE' }), 'Failed to remove from plan');
+}
+
+export async function fetchPlanShortfall(start) {
+  const q = start ? `?start=${encodeURIComponent(start)}` : '';
+  return planJson(await apiFetch(`${API_BASE}/plan/shopping${q}`), 'Failed to load shortfall');
+}
+
+export async function addPlanShortfallToShopping(start) {
+  const q = start ? `?start=${encodeURIComponent(start)}` : '';
+  return planJson(await apiFetch(`${API_BASE}/plan/shopping/add${q}`, { method: 'POST', body: '{}' }), 'Failed to add to shopping list');
+}

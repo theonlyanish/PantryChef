@@ -270,3 +270,21 @@ CREATE TABLE IF NOT EXISTS food_item_nutrition (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ---------------------------------------------------------------------------
+-- Weekly meal plan: one row per planned meal. Servings is how many portions
+-- will be cooked; nutrition totals assume the user eats one serving.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS meal_plan_entry (
+  id TEXT PRIMARY KEY,
+  plan_date TEXT NOT NULL,                 -- YYYY-MM-DD
+  slot TEXT NOT NULL DEFAULT 'dinner' CHECK (slot IN ('breakfast', 'lunch', 'dinner', 'snack')),
+  recipe_id TEXT NOT NULL REFERENCES recipe(id) ON DELETE CASCADE,
+  servings REAL,
+  notes TEXT,
+  cooked_log_id TEXT REFERENCES cook_log(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_meal_plan_date ON meal_plan_entry(plan_date, slot);

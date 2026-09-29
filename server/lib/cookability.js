@@ -18,7 +18,7 @@ export function extractNameFromRaw(rawText) {
   return normalizeCanonical(text.split(' ').slice(-3).join(' '));
 }
 
-function loadInventoryMap(db) {
+export function loadInventoryMap(db) {
   const rows = db.prepare(`
     SELECT
       ib.id,

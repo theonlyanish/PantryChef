@@ -40,6 +40,7 @@ import PantryScreen from './screens/PantryScreen';
 import EngineScreen from './screens/EngineScreen';
 import LibraryScreen from './screens/LibraryScreen';
 import ShoppingScreen from './screens/ShoppingScreen';
+import PlanScreen from './screens/PlanScreen';
 import SettingsScreen from './screens/SettingsScreen';
 
 export default function App() {
@@ -119,6 +120,7 @@ export default function App() {
     { key: 'pantry', label: 'Pantry', icon: Icons.Inventory },
     { key: 'generate', label: 'Engine', icon: Icons.Engine },
     { key: 'library', label: 'Library', icon: Icons.Vault },
+    { key: 'plan', label: 'Plan', icon: Icons.Clock },
     { key: 'shopping', label: 'Shop', icon: Icons.Cart },
     { key: 'settings', label: 'Settings', short: 'Setup', icon: Icons.Gear }
   ];
@@ -623,6 +625,7 @@ export default function App() {
     if (activeTab === 'pantry') return 'Pantry Desk';
     if (activeTab === 'generate') return 'Kitchen Engine';
     if (activeTab === 'library') return 'Recipe Library';
+    if (activeTab === 'plan') return 'Weekly Plan';
     if (activeTab === 'shopping') return 'Shopping List';
     if (activeTab === 'settings') return 'Settings';
     return 'PantryChef';
@@ -903,6 +906,14 @@ export default function App() {
                   onMarkBought={handleMarkBought}
                   onDeleteItem={handleDeleteShoppingItem}
                   onClearChecked={handleClearChecked}
+                />
+              )}
+              {activeTab === 'plan' && (
+                <PlanScreen
+                  recipes={recipes}
+                  onRecipeSelect={handleRecipeSelect}
+                  onShoppingChanged={refreshShopping}
+                  showToast={showToast}
                 />
               )}
               {activeTab === 'settings' && (

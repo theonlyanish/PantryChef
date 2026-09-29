@@ -20,7 +20,7 @@ const SECTION_MAP = {
   beverages: ['juice', 'soda', 'water', 'coffee', 'tea', 'wine', 'beer']
 };
 
-function guessSection(name) {
+export function guessSection(name) {
   const lower = String(name || '').toLowerCase();
   for (const [section, keywords] of Object.entries(SECTION_MAP)) {
     if (keywords.some(kw => lower.includes(kw))) return section;
