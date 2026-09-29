@@ -16,6 +16,7 @@ import {
 } from '../lib/import_parsers.js';
 import { computeCookabilityForRecipe } from '../lib/cookability.js';
 import { computeNutritionForRecipe } from '../lib/nutrition.js';
+import { autolink, linkIngredient, listUnlinked, searchLinkNames } from '../lib/ingredient_link.js';
 
 const router = Router();
 
@@ -236,6 +237,56 @@ router.get('/:id/cookability', (req, res) => {
     const result = computeCookabilityForRecipe(db, req.params.id);
     if (!result) return res.status(404).json({ error: 'Recipe not found' });
     res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/recipes/link-suggestions?q= - food item / reference names for linking an ingredient
+router.get('/link-suggestions', (req, res) => {
+  try {
+    res.json({ results: searchLinkNames(db, req.query.q) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/recipes/unlinked - every ingredient row with no food item, across the library
+router.get('/unlinked', (req, res) => {
+  try {
+    const rows = listUnlinked(db);
+    res.json({ count: rows.length, items: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/recipes/:id/ingredients/autolink - link what can be resolved deterministically
+router.post('/:id/ingredients/autolink', (req, res) => {
+  try {
+    if (!db.prepare('SELECT 1 FROM recipe WHERE id = ?').get(req.params.id)) {
+      return res.status(404).json({ error: 'Recipe not found' });
+    }
+    const result = autolink(db, req.params.id);
+    const recipe = loadRecipeDetails(db, req.params.id);
+    recipe.nutrition = computeNutritionForRecipe(db, req.params.id);
+    res.json({ ...result, recipe });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/recipes/:id/ingredients/:ingredientId - link (or relink) one ingredient by name
+router.patch('/:id/ingredients/:ingredientId', (req, res) => {
+  try {
+    const row = db.prepare('SELECT id FROM recipe_ingredient WHERE id = ? AND recipe_id = ?').get(req.params.ingredientId, req.params.id);
+    if (!row) return res.status(404).json({ error: 'Ingredient not found on this recipe' });
+    const name = String(req.body?.food_item_name || '').trim();
+    if (!name) return res.status(400).json({ error: 'food_item_name is required' });
+    const foodItemId = linkIngredient(db, row.id, name);
+    const recipe = loadRecipeDetails(db, req.params.id);
+    recipe.nutrition = computeNutritionForRecipe(db, req.params.id);
+    res.json({ ingredient_id: row.id, food_item_id: foodItemId, recipe });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

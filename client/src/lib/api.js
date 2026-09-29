@@ -446,3 +446,34 @@ export async function markPlanEntryCooked(id, body = {}) {
 export async function unmarkPlanEntryCooked(id) {
   return planJson(await apiFetch(`${API_BASE}/plan/${id}/cooked`, { method: 'DELETE' }), 'Failed to undo');
 }
+
+// --- Ingredient linking -------------------------------------------------------
+
+export async function fetchLinkSuggestions(q) {
+  if (!q || !q.trim()) return [];
+  try {
+    const res = await apiFetch(`${API_BASE}/recipes/link-suggestions?q=${encodeURIComponent(q.trim())}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.results || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function autolinkIngredients(recipeId) {
+  const res = await apiFetch(`${API_BASE}/recipes/${recipeId}/ingredients/autolink`, { method: 'POST', body: '{}' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Auto-link failed');
+  return data;
+}
+
+export async function linkIngredient(recipeId, ingredientId, foodItemName) {
+  const res = await apiFetch(`${API_BASE}/recipes/${recipeId}/ingredients/${ingredientId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ food_item_name: foodItemName })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Link failed');
+  return data;
+}

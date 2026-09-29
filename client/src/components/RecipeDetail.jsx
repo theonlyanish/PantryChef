@@ -1,6 +1,144 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Icons } from './icons';
 import { Surface } from './ui';
+import { fetchLinkSuggestions, autolinkIngredients, linkIngredient } from '../lib/api';
+
+// ============================
+// Unlinked ingredient linking
+// ============================
+
+/**
+ * Ingredient rows with no food item are skipped by cookability, macros,
+ * shopping and cook deductions. This banner links what can be resolved
+ * deterministically in one click; the per-row LinkButton handles the rest.
+ */
+function UnlinkedBanner({ recipe, onRecipeUpdated }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const unlinked = (recipe.ingredients || []).filter(i => !i.food_item_id);
+  if (unlinked.length === 0 && !result) return null;
+
+  const handleAuto = async () => {
+    setBusy(true);
+    try {
+      const r = await autolinkIngredients(recipe.id);
+      setResult({ linked: r.linked.length, unresolved: r.unresolved.length });
+      if (onRecipeUpdated) onRecipeUpdated(r.recipe);
+    } catch (e) {
+      setResult({ error: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+      {unlinked.length > 0 ? (
+        <>
+          <p className="text-sm font-black text-amber-800">
+            {unlinked.length} ingredient{unlinked.length > 1 ? 's are' : ' is'} not linked to a pantry item
+          </p>
+          <p className="mt-1 text-xs text-amber-700">
+            Unlinked ingredients are ignored by cookability, macros, shopping and cook deductions. Link them automatically or one at a time.
+          </p>
+          <button
+            type="button"
+            onClick={handleAuto}
+            disabled={busy}
+            className="mt-2 rounded-2xl bg-amber-600 px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-white transition-colors hover:bg-amber-700 disabled:bg-slate-300"
+          >
+            {busy ? 'Linking...' : 'Link automatically'}
+          </button>
+          {result?.error && <p className="mt-2 text-xs font-bold text-rose-700">{result.error}</p>}
+          {result && !result.error && result.unresolved > 0 && (
+            <p className="mt-2 text-xs text-amber-700">Linked {result.linked}. {result.unresolved} could not be matched, use Link on those rows.</p>
+          )}
+        </>
+      ) : (
+        <p className="text-sm font-black text-emerald-700">All ingredients linked ({result.linked} just now).</p>
+      )}
+    </div>
+  );
+}
+
+/** Inline "Link" control for one unlinked ingredient row. */
+function LinkButton({ recipe, ingredient, onRecipeUpdated }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      fetchLinkSuggestions(query).then(s => { if (!cancelled) setSuggestions(s); });
+    }, 150);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [open, query]);
+
+  const commit = async (name) => {
+    if (!name.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await linkIngredient(recipe.id, ingredient.id, name.trim());
+      if (onRecipeUpdated) onRecipeUpdated(r.recipe);
+      setOpen(false);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => { setOpen(true); setQuery(''); }}
+        className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-amber-700 transition-colors hover:bg-amber-100"
+        title="Link this ingredient to a pantry item"
+      >
+        Link
+      </button>
+    );
+  }
+
+  return (
+    <div className="w-full">
+      <div className="flex items-center gap-2">
+        <input
+          autoFocus
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') commit(query); if (e.key === 'Escape') setOpen(false); }}
+          placeholder="Pantry item name"
+          className="field-shell w-full text-sm"
+        />
+        <button type="button" onClick={() => commit(query)} disabled={busy || !query.trim()} className="rounded-xl bg-teal-600 px-3 py-2 text-xs font-black text-white disabled:bg-slate-300">Save</button>
+        <button type="button" onClick={() => setOpen(false)} className="rounded-xl px-2 py-2 text-xs font-black text-slate-400 hover:text-slate-700">Cancel</button>
+      </div>
+      {suggestions.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {suggestions.slice(0, 6).map(s => (
+            <button
+              key={`${s.source}-${s.name}`}
+              type="button"
+              onClick={() => commit(s.name)}
+              className={`rounded-full px-2.5 py-1 text-[10px] font-black ${s.source === 'food_item' ? 'bg-teal-50 text-teal-700 hover:bg-teal-100' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+              title={s.source === 'food_item' ? 'Already in your pantry' : 'Nutrition reference name'}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <p className="mt-1 text-xs font-bold text-rose-700">{error}</p>}
+    </div>
+  );
+}
 
 const MACROS = [
   { key: 'kcal', label: 'Calories', unit: '' },
@@ -69,7 +207,8 @@ const RecipeDetail = ({
   onNeverSuggest,
   onStartCook,
   onCooked,
-  onEditNutrition
+  onEditNutrition,
+  onRecipeUpdated
 }) => (
   <div className="space-y-6 pb-20 animate-in fade-in duration-300">
     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -150,18 +289,25 @@ const RecipeDetail = ({
     <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
       <Surface tone="soft" className="self-start p-6 xl:sticky xl:top-6">
         <p className="section-kicker">Ingredients</p>
-        <div className="mt-4 space-y-2">
+        <div className="mt-4">
+          <UnlinkedBanner recipe={recipe} onRecipeUpdated={onRecipeUpdated} />
+        </div>
+        <div className="space-y-2">
           {(recipe.ingredients || []).map(ingredient => {
             const isMissing = recipe.missing_ingredients?.some(item => (
               item.ingredient === ingredient.food_item_name || item.ingredient === ingredient.name
             ));
+            const unlinked = !ingredient.food_item_id && !!ingredient.id;
 
             return (
-              <div key={ingredient.id || ingredient.name || ingredient.raw_text} className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/70 bg-white px-4 py-3">
+              <div key={ingredient.id || ingredient.name || ingredient.raw_text} className={`group flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${unlinked ? 'border-amber-200/80 bg-amber-50/30' : 'border-slate-200/70 bg-white'}`}>
                 <span className="text-sm font-medium text-slate-700">
                   {ingredient.raw_text || ingredient.food_item_name || ingredient.name}
                 </span>
                 <span className="flex items-center gap-2">
+                  {unlinked && onRecipeUpdated && (
+                    <LinkButton recipe={recipe} ingredient={ingredient} onRecipeUpdated={onRecipeUpdated} />
+                  )}
                   {isMissing && (
                     <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-amber-700">
                       Need

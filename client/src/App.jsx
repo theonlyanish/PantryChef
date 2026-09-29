@@ -797,6 +797,12 @@ export default function App() {
               onStartCook={() => setCookMode(true)}
               onCooked={() => setCookedDialogOpen(true)}
               onEditNutrition={(ingredient) => setNutritionEditIngredient(ingredient)}
+              onRecipeUpdated={async (updated) => {
+                // Linking changed cookability/macros: reload the full recipe (with cookability)
+                // and refresh the lists that depend on links.
+                if (updated?.id) await handleRecipeSelect({ id: updated.id });
+                refreshRecipes().catch(() => {});
+              }}
             />
           ) : (
             <>
