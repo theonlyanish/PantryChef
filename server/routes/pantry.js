@@ -17,6 +17,7 @@ import {
 } from '../lib/pantry.js';
 import { normalizeCanonical } from '../db/migrate_v2.js';
 import { normalizeUcum } from '../lib/ucum.js';
+import { inferDefaultUnit } from '../lib/nutrition.js';
 
 const router = Router();
 
@@ -37,7 +38,7 @@ const CATEGORY_ROWS = [
   { id: 4, name: 'rare_special', description: 'Rare or specialty ingredients' }
 ];
 
-function ensureFoodItem(name, tier = 'staple', notes = null) {
+function ensureFoodItem(name, tier = 'staple', notes = null, defaultUnit = '{count}') {
   const canonical = normalizeCanonical(name);
   const existing = db.prepare('SELECT id FROM food_item WHERE canonical_name = ?').get(canonical);
   if (existing?.id) {
@@ -53,8 +54,8 @@ function ensureFoodItem(name, tier = 'staple', notes = null) {
   db.prepare(`
     INSERT INTO food_item (id, name, canonical_name, category, default_unit_ucum, tier, notes, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-  `).run(id, name, canonical, tierToCategoryName(tier), '{count}', tier, notes);
-  console.log('[PantryRoute] ensureFoodItem created', { name, canonical, id, tier });
+  `).run(id, name, canonical, tierToCategoryName(tier), normalizeUcum(defaultUnit), tier, notes);
+  console.log('[PantryRoute] ensureFoodItem created', { name, canonical, id, tier, defaultUnit });
   return id;
 }
 
@@ -417,8 +418,6 @@ router.post('/quick-add', (req, res) => {
       name,
       tier = 'staple',
       location,
-      quantity = 1,
-      unit_ucum = '{count}',
       expiry_date = null
     } = req.body;
 
@@ -427,7 +426,19 @@ router.post('/quick-add', (req, res) => {
       return res.status(400).json({ error: 'name is required' });
     }
 
-    const foodItemId = ensureFoodItem(String(name).trim(), tier, null);
+    // Fast capture: when the client sends no unit, pick how the item is
+    // naturally measured (eggs -> count, rice -> g, milk -> ml) so cookability
+    // does not later treat "3 count of rice" as a unit mismatch. An explicit
+    // unit or quantity from the client always wins.
+    const inferred = inferDefaultUnit(db, String(name).trim());
+    const unitProvided = req.body.unit_ucum != null && String(req.body.unit_ucum).trim() !== '';
+    const quantityProvided = req.body.quantity != null && req.body.quantity !== '';
+    const unit_ucum = unitProvided ? req.body.unit_ucum : inferred.unit_ucum;
+    const quantity = quantityProvided
+      ? req.body.quantity
+      : (unitProvided ? 1 : inferred.default_quantity);
+
+    const foodItemId = ensureFoodItem(String(name).trim(), tier, null, unit_ucum);
     const batchId = randomUUID();
     db.prepare(`
       INSERT INTO inventory_batch (
@@ -455,7 +466,13 @@ router.post('/quick-add', (req, res) => {
       unit_ucum: normalizeUcum(unit_ucum),
       expiry_date
     });
-    res.status(201).json({ id: batchId, food_item_id: foodItemId });
+    res.status(201).json({
+      id: batchId,
+      food_item_id: foodItemId,
+      quantity: Number(quantity) || 1,
+      unit_ucum: normalizeUcum(unit_ucum),
+      unit_inferred: !unitProvided && inferred.source === 'reference'
+    });
   } catch (err) {
     console.error('[PantryRoute] quick-add error', err);
     res.status(500).json({ error: err.message });

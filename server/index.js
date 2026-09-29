@@ -16,6 +16,7 @@ import shoppingRoutes from './routes/shopping.js';
 import preferencesRoutes from './routes/preferences.js';
 import visionRoutes from './routes/vision.js';
 import nutritionRoutes from './routes/nutrition.js';
+import backupRoutes from './routes/backup.js';
 import cookRoutes from './routes/cook.js';
 import { apiTokenMiddleware } from './lib/auth.js';
 const PORT = process.env.PORT || 3000;
@@ -41,6 +42,8 @@ app.use('/api/shopping', shoppingRoutes);
 app.use('/api/preferences', preferencesRoutes);
 app.use('/api/vision', visionRoutes);
 app.use('/api/nutrition', nutritionRoutes);
+app.use('/api/backup/restore', express.raw({ type: '*/*', limit: '500mb' }));
+app.use('/api/backup', backupRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

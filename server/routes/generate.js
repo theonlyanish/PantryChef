@@ -14,7 +14,7 @@ const RECIPE_DRAFTS_SCHEMA = {
   properties: {
     recipes: {
       type: 'array',
-      minItems: 1,
+      minItems: 3,
       maxItems: 3,
       items: {
         type: 'object',
@@ -115,7 +115,7 @@ async function generateDraftRecipes(payload) {
   if (prefs.preferred.length > 0) prefsContext += `\nUser prefers ingredients: ${prefs.preferred.join(', ')}.`;
 
   const systemPrompt = `You are PantryChef's recipe drafting assistant.
-Return JSON only, shaped as {"recipes": [...]} with 1-3 recipe drafts.
+Return JSON only, shaped as {"recipes": [...]} with exactly 3 distinct recipe drafts (different styles or cuisines).
 Each recipe must include:
 - title (string)
 - notes (short description)

@@ -340,3 +340,45 @@ export async function resetFoodItemNutrition(foodItemId) {
   if (!res.ok) throw new Error(data.error || 'Failed to reset nutrition');
   return data;
 }
+
+// --- Backup / restore ---------------------------------------------------------
+
+export async function fetchBackups() {
+  const res = await apiFetch(`${API_BASE}/backup`);
+  if (!res.ok) throw new Error('Failed to list backups');
+  return res.json();
+}
+
+/** Download a fresh snapshot of the database as a .sqlite file. */
+export async function downloadBackup() {
+  const res = await apiFetch(`${API_BASE}/backup/download`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || 'Backup failed');
+  }
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/);
+  const filename = match ? match[1] : 'pantry-backup.sqlite';
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { filename, bytes: blob.size };
+}
+
+/** Replace the database with a previously downloaded .sqlite file. */
+export async function restoreBackup(file) {
+  const res = await apiFetch(`${API_BASE}/backup/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Restore failed');
+  return data;
+}

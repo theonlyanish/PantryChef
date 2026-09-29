@@ -212,3 +212,26 @@ export function computeNutritionForRecipe(db, recipeId) {
 }
 
 export { normalizeUcum };
+
+// --- Default unit inference (used by quick-add) --------------------------------
+
+const LIQUID_WORDS = /\b(milk|cream|oil|stock|broth|sauce|vinegar|juice|water|syrup|wine|beer|yoghurt|yogurt|kefir|buttermilk|passata|coconut milk|honey|dashi|mirin|sake)\b/i;
+
+/**
+ * Suggest how an item is naturally measured, so quick-add does not store
+ * "3 count" of rice. Returns { unit_ucum, default_quantity, source }.
+ *   - reference row with a piece weight  -> {count}, 1
+ *   - liquid-looking name                -> ml, 1000
+ *   - anything else known to the table   -> g, 500
+ *   - unknown                            -> {count}, 1 (fast capture, no guess)
+ */
+export function inferDefaultUnit(db, name) {
+  const resolve = createNutritionResolver(db);
+  const ref = resolve({ food_item_name: name });
+  if (!ref) return { unit_ucum: '{count}', default_quantity: 1, source: 'unknown' };
+  if (ref.grams_per_count != null) return { unit_ucum: '{count}', default_quantity: 1, source: 'reference' };
+  if (LIQUID_WORDS.test(String(name)) || LIQUID_WORDS.test(String(ref.matched))) {
+    return { unit_ucum: 'ml', default_quantity: 1000, source: 'reference' };
+  }
+  return { unit_ucum: 'g', default_quantity: 500, source: 'reference' };
+}

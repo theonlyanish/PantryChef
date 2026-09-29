@@ -4,6 +4,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync, readFileSync } from 'fs';
+import * as fsSync from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { runV2Migration } from './migrate_v2.js';
@@ -64,6 +65,37 @@ export async function initDb() {
   });
 
   return initPromise;
+}
+
+/**
+ * Replace the live database with the SQLite file at `sourcePath`.
+ * Closes the current connection, swaps files on disk, re-opens and re-runs
+ * schema/migrations/seed so an older backup is upgraded on the way in.
+ * Callers must have validated `sourcePath` first (see routes/backup.js).
+ */
+export function replaceDatabaseFile(sourcePath) {
+  if (dbPath === ':memory:') {
+    throw new Error('Cannot restore into an in-memory database');
+  }
+  const { copyFileSync, rmSync } = fsSync;
+  if (db) {
+    try { db.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* best effort */ }
+    db.close();
+    db = null;
+  }
+  for (const suffix of ['-wal', '-shm']) {
+    try { rmSync(dbPath + suffix, { force: true }); } catch { /* ignore */ }
+  }
+  copyFileSync(sourcePath, dbPath);
+
+  const database = new DatabaseSync(dbPath);
+  configurePragmas(database);
+  applySchema(database);
+  runV2Migration(database);
+  runNutritionSeed(database);
+  db = database;
+  initPromise = Promise.resolve(db);
+  return db;
 }
 
 export { applySchema, dbPath };

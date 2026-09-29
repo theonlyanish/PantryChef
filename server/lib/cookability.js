@@ -59,10 +59,24 @@ function loadInventoryMap(db) {
 }
 
 export function computeCookabilityForRecipe(db, recipeId) {
-  const recipe = db.prepare('SELECT id, title FROM recipe WHERE id = ?').get(recipeId);
+  const recipe = db.prepare(`
+    SELECT id, title, total_time_seconds, prep_time_seconds, cook_time_seconds, difficulty, servings, is_favorite, ai_generated
+    FROM recipe WHERE id = ?
+  `).get(recipeId);
   if (!recipe) {
     return null;
   }
+  const totalSeconds = recipe.total_time_seconds
+    || ((recipe.prep_time_seconds || 0) + (recipe.cook_time_seconds || 0))
+    || null;
+  const recipeMeta = {
+    estimated_minutes: totalSeconds ? Math.round(totalSeconds / 60) : null,
+    total_time_seconds: totalSeconds,
+    difficulty: recipe.difficulty || null,
+    servings: recipe.servings ?? null,
+    is_favorite: !!recipe.is_favorite,
+    ai_generated: !!recipe.ai_generated
+  };
 
   const ingredients = db.prepare(`
     SELECT
@@ -87,6 +101,7 @@ export function computeCookabilityForRecipe(db, recipeId) {
     return {
       recipe_id: recipeId,
       recipe_title: recipe.title,
+      ...recipeMeta,
       coverage_percent: 100,
       missing_ingredients: [],
       substitution_suggestions: [],
@@ -197,6 +212,7 @@ export function computeCookabilityForRecipe(db, recipeId) {
   return {
     recipe_id: recipeId,
     recipe_title: recipe.title,
+    ...recipeMeta,
     coverage_percent: coverage,
     missing_ingredients: missing,
     substitution_suggestions: substitutionSuggestions,

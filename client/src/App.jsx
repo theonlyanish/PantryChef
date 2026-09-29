@@ -899,7 +899,16 @@ export default function App() {
                   onClearChecked={handleClearChecked}
                 />
               )}
-              {activeTab === 'settings' && <SettingsScreen showToast={showToast} />}
+              {activeTab === 'settings' && (
+                <SettingsScreen
+                  showToast={showToast}
+                  onRestored={async () => {
+                    // The database file was swapped: reload everything from it.
+                    setSelectedRecipe(null);
+                    await Promise.all([refreshInventory(), refreshRecipes(), refreshShopping(), refreshPreferences()]);
+                  }}
+                />
+              )}
             </>
           )}
         </div>
