@@ -1,6 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Icons } from './icons';
-import { fetchFoodItemNutrition, saveFoodItemNutrition, resetFoodItemNutrition } from '../lib/api';
+import { fetchFoodItemNutrition, saveFoodItemNutrition, resetFoodItemNutrition, scanNutritionPanel } from '../lib/api';
+
+const readFileAsBase64 = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result.split(',')[1]);
+  reader.onerror = () => reject(new Error('Failed to read image file'));
+  reader.readAsDataURL(file);
+});
+
+const BASIS_LABEL = {
+  per_100g: 'read straight from the per 100 g column',
+  per_100ml_with_density: 'per 100 mL, converted using the serving weight',
+  per_100ml_assumed_water: 'per 100 mL, assumed 1 g per mL',
+  per_serving_scaled: 'scaled up from the per-serving column'
+};
 
 const FIELDS = [
   { key: 'kcal', label: 'Calories', unit: 'kcal', step: '1' },
@@ -33,6 +47,45 @@ const NutritionEditor = ({ foodItemId, ingredientLabel, onClose, onSaved }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [scanNote, setScanNote] = useState(null);
+  const cameraInputRef = useRef(null);
+  const libraryInputRef = useRef(null);
+
+  const handleLabelPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    setScanning(true);
+    setError('');
+    setScanNote(null);
+    try {
+      const base64 = await readFileAsBase64(file);
+      const mediaType = file.type && file.type.startsWith('image/') ? file.type : 'image/jpeg';
+      const result = await scanNutritionPanel(base64, mediaType);
+      const v = result.values || {};
+      setForm({
+        kcal: toInput(v.kcal),
+        protein_g: toInput(v.protein_g),
+        carbs_g: toInput(v.carbs_g),
+        fat_g: toInput(v.fat_g),
+        fibre_g: toInput(v.fibre_g),
+        grams_per_count: toInput(v.grams_per_count),
+        grams_per_ml: toInput(v.grams_per_ml)
+      });
+      setSource('label_scan');
+      setScanNote({
+        product: result.meta?.product_name,
+        basis: BASIS_LABEL[result.meta?.basis] || result.meta?.basis,
+        confidence: result.meta?.confidence,
+        notes: result.meta?.notes
+      });
+    } catch (err) {
+      setError(err.message || 'Label scan failed');
+    } finally {
+      setScanning(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -115,6 +168,43 @@ const NutritionEditor = ({ foodItemId, ingredientLabel, onClose, onSaved }) => {
 
         {!loading && (
           <>
+            <div className="flex flex-col gap-2 rounded-2xl border border-dashed border-teal-200 bg-teal-50/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-black text-slate-900">Scan the packet's nutrition panel</p>
+                <p className="text-xs text-slate-500">The vision model reads the label and fills the fields below. Check them before saving.</p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                  disabled={scanning || saving}
+                  className="rounded-2xl bg-teal-600 px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-white transition-colors hover:bg-teal-700 disabled:bg-slate-300"
+                >
+                  {scanning ? 'Reading...' : 'Take photo'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => libraryInputRef.current?.click()}
+                  disabled={scanning || saving}
+                  className="rounded-2xl border border-teal-200 bg-white px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-teal-700 transition-colors hover:bg-teal-50 disabled:text-slate-300"
+                >
+                  Upload
+                </button>
+                <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleLabelPhoto} />
+                <input ref={libraryInputRef} type="file" accept="image/*" className="hidden" onChange={handleLabelPhoto} />
+              </div>
+            </div>
+
+            {scanNote && (
+              <div className="rounded-2xl bg-amber-50 px-4 py-3 text-xs text-amber-800">
+                <span className="font-black">Filled from label</span>
+                {scanNote.product ? <> for <span className="font-bold">{scanNote.product}</span></> : null}
+                {scanNote.basis ? <>, {scanNote.basis}</> : null}
+                {scanNote.confidence != null ? <>. Legibility {Math.round(scanNote.confidence * 100)}%</> : null}.
+                {scanNote.notes ? <> {scanNote.notes}</> : null}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               {FIELDS.map((f) => (
                 <div key={f.key} className={`rounded-2xl px-3 py-3 ${f.key === 'protein_g' ? 'bg-teal-50' : 'bg-slate-50'}`}>

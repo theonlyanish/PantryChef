@@ -10,6 +10,7 @@ import { Router } from 'express';
 import { db } from '../db/index.js';
 import { normalizeCanonical } from '../db/migrate_v2.js';
 import { describeImageJson, PARSE_FAILED } from '../lib/ai_provider.js';
+import { normalizeNutritionPanel, NUTRITION_PANEL_PROMPT, NUTRITION_PANEL_SCHEMA } from '../lib/nutrition_panel.js';
 
 const router = Router();
 
@@ -208,6 +209,34 @@ Return ONLY valid JSON (no markdown) shaped exactly as:
   } catch (err) {
     console.error('[Vision] scan-receipt error', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/vision/scan-nutrition-panel - read a packet's nutrition panel (parse only)
+router.post('/scan-nutrition-panel', async (req, res) => {
+  try {
+    const { image_base64, image, media_type } = req.body || {};
+    const data = image_base64 || image;
+    if (!data) return res.status(400).json({ error: 'image_base64 is required' });
+
+    const mType = media_type || 'image/jpeg';
+    if (!VALID_MEDIA_TYPES.includes(mType)) {
+      return res.status(400).json({ error: `media_type must be one of: ${VALID_MEDIA_TYPES.join(', ')}` });
+    }
+
+    const { raw, json } = await callVisionModel(data, mType, NUTRITION_PANEL_PROMPT, NUTRITION_PANEL_SCHEMA);
+    if (json === PARSE_FAILED || json === null || typeof json !== 'object') {
+      return res.status(422).json({ error: 'Vision model returned invalid JSON', raw_response: raw.slice(0, 500) });
+    }
+
+    const normalized = normalizeNutritionPanel(json);
+    if (!normalized.ok) {
+      return res.status(422).json({ error: normalized.error, partial: normalized.partial || null, panel: json });
+    }
+    res.json({ ...normalized, panel: json });
+  } catch (err) {
+    console.error('[Vision] scan-nutrition-panel error', err);
+    res.status(err.statusCode || 500).json({ error: err.message });
   }
 });
 

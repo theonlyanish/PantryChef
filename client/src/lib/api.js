@@ -389,3 +389,17 @@ export async function fetchMacroHistory(weeks = 8) {
   if (!res.ok) throw new Error('Failed to load macro history');
   return res.json();
 }
+
+/** Read a packet's nutrition panel photo into per-100 g values for the editor. */
+export async function scanNutritionPanel(imageBase64, mediaType = 'image/jpeg') {
+  const res = await apiFetch(`${API_BASE}/vision/scan-nutrition-panel`, {
+    method: 'POST',
+    body: JSON.stringify({ image_base64: imageBase64, media_type: mediaType })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 422) throw new Error(data.error || "Couldn't read that label. Try a straight-on, well-lit photo of the nutrition panel.");
+    throw new Error(data.error || 'Label scan failed');
+  }
+  return data;
+}
