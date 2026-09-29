@@ -6,6 +6,7 @@ import {
   quickAdd,
   fetchExternalPantryRecipes,
   fetchCookableNow,
+  fetchMacroHistory,
   deleteItem,
   updateBatch,
   generateDraftRecipes,
@@ -53,6 +54,7 @@ export default function App() {
   const [cookableRecipes, setCookableRecipes] = useState([]);
   const [externalRecipes, setExternalRecipes] = useState([]);
   const [expiringSoon, setExpiringSoon] = useState([]);
+  const [macroHistory, setMacroHistory] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Pantry filters
@@ -136,6 +138,8 @@ export default function App() {
     setCookableRecipes(cookableData);
     setExternalRecipes(externalData);
     setExpiringSoon(expiringData);
+    // Cook log may have changed (this runs after "I cooked this"); best effort.
+    fetchMacroHistory(8).then(setMacroHistory).catch(() => {});
     return batchesData;
   }, [cookableSort]);
 
@@ -184,6 +188,7 @@ export default function App() {
         fetchExternalPantryRecipes(8)
           .then(setExternalRecipes)
           .catch(() => setExternalRecipes([]));
+        fetchMacroHistory(8).then(setMacroHistory).catch(() => setMacroHistory(null));
         const [batchesData, recipesData, cookableData, expiringData] = await Promise.all([
           fetchPantryBatches(),
           fetchRecipes(),
@@ -797,6 +802,7 @@ export default function App() {
                   dashboardStats={dashboardStats}
                   expiryQueue={expiryQueue}
                   cookableRecipes={cookableRecipes}
+                  macroHistory={macroHistory}
                   pantryWatchlist={pantryWatchlist}
                   quickAddOpen={quickAddOpen}
                   quickAddForm={quickAddForm}

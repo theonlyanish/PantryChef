@@ -382,3 +382,10 @@ export async function restoreBackup(file) {
   if (!res.ok) throw new Error(data.error || 'Restore failed');
   return data;
 }
+
+/** Weekly macro trend derived from the cook log. */
+export async function fetchMacroHistory(weeks = 8) {
+  const res = await apiFetch(`${API_BASE}/nutrition/history?weeks=${encodeURIComponent(weeks)}`);
+  if (!res.ok) throw new Error('Failed to load macro history');
+  return res.json();
+}

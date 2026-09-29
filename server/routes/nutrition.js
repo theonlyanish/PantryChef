@@ -9,6 +9,7 @@
 import { Router } from 'express';
 import { db } from '../db/index.js';
 import { createNutritionResolver, MACRO_KEYS } from '../lib/nutrition.js';
+import { computeMacroHistory } from '../lib/nutrition_history.js';
 import { normalizeNutritionKey } from '../db/seed_nutrition.js';
 
 const router = Router();
@@ -152,6 +153,15 @@ router.delete('/food-items/:id', (req, res) => {
     if (!foodItem) return res.status(404).json({ error: 'Food item not found' });
     const result = db.prepare('DELETE FROM food_item_nutrition WHERE food_item_id = ?').run(foodItem.id);
     res.json({ removed: result.changes > 0, ...buildResponse(foodItem) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/nutrition/history?weeks=8 - macros from the cook log, by week
+router.get('/history', (req, res) => {
+  try {
+    res.json(computeMacroHistory(db, req.query.weeks));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

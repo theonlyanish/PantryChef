@@ -290,3 +290,77 @@ test('nutrition override routes: read, upsert, validate, delete, search', async 
     server.close();
   }
 });
+
+test('macro history buckets cook log by week and summarises per-meal macros', async () => {
+  const db = await openDb();
+  const { insertRecipeWithChildren } = await import('../lib/recipes_store.js');
+  const { computeMacroHistory } = await import('../lib/nutrition_history.js');
+
+  // Steak + eggs = 77.6 g protein per serving (1 serving recipe).
+  const steakId = insertRecipeWithChildren(db, {
+    title: 'History steak',
+    servings: 1,
+    ingredients: [
+      { raw_text: '250g steak', food_item_name: 'steak', quantity: 250, unit_ucum: 'g' },
+      { raw_text: '2 eggs', food_item_name: 'eggs', quantity: 2, unit_ucum: '{count}' }
+    ],
+    steps: [{ text: 'Fry.' }]
+  });
+  // Recipe with nothing resolvable -> contributes a cook but no macros.
+  const mysteryId = insertRecipeWithChildren(db, {
+    title: 'Mystery stew',
+    servings: 4,
+    ingredients: [{ raw_text: '1 jar zorblax', food_item_name: 'zorblax', quantity: 1, unit_ucum: '{count}' }],
+    steps: [{ text: 'Stir.' }]
+  });
+
+  const insertCook = db.prepare(`
+    INSERT INTO cook_log (id, recipe_id, cooked_at, rating, notes, servings_made) VALUES (?, ?, ?, NULL, NULL, ?)
+  `);
+  const now = new Date();
+  const daysAgo = (n) => {
+    const d = new Date(now); d.setUTCDate(d.getUTCDate() - n);
+    return d.toISOString().slice(0, 19).replace('T', ' ');
+  };
+  insertCook.run(randomUUID(), steakId, daysAgo(0), 1);      // this week
+  insertCook.run(randomUUID(), steakId, daysAgo(14), 2);     // two weeks ago, doubled batch
+  insertCook.run(randomUUID(), mysteryId, daysAgo(14), 4);   // no macros
+  insertCook.run(randomUUID(), steakId, daysAgo(400), 1);    // outside window
+
+  const history = computeMacroHistory(db, 8);
+  assert.equal(history.weeks.length, 8);
+  assert.equal(history.summary.cooks_logged, 3, 'old cook excluded');
+  assert.equal(history.summary.meals_with_nutrition, 2);
+  assert.equal(history.summary.avg_per_meal.protein_g, 77.6);
+  assert.equal(history.summary.meals_hitting_protein_target, 2);
+  assert.ok(history.summary.energy_share_pct.protein > 30);
+
+  const thisWeek = history.weeks[history.weeks.length - 1];
+  assert.equal(thisWeek.cooks, 1);
+  assert.equal(thisWeek.avg_per_meal.protein_g, 77.6);
+
+  const twoWeeksAgo = history.weeks[history.weeks.length - 3];
+  assert.equal(twoWeeksAgo.cooks, 2);
+  assert.equal(twoWeeksAgo.counted_cooks, 1);
+  // Batch totals scale by servings_made / recipe servings (2x).
+  assert.equal(twoWeeksAgo.batch_totals.protein_g, 155.2);
+  assert.equal(twoWeeksAgo.per_serving_totals.protein_g, 77.6);
+
+  const mystery = history.recent_cooks.find((c) => c.recipe_id === mysteryId);
+  assert.equal(mystery.confidence, 'none');
+  assert.equal(mystery.per_serving, null);
+
+  // Route exposes the same thing.
+  const { default: express } = await import('express');
+  const { default: nutritionRouter } = await import('../routes/nutrition.js');
+  const app = express();
+  app.use('/api/nutrition', nutritionRouter);
+  const server = await new Promise((res) => { const s = app.listen(0, () => res(s)); });
+  try {
+    const body = await fetch(`http://127.0.0.1:${server.address().port}/api/nutrition/history?weeks=4`).then((r) => r.json());
+    assert.equal(body.weeks.length, 4);
+    assert.equal(body.summary.window_weeks, 4);
+  } finally {
+    server.close();
+  }
+});
