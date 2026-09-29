@@ -913,6 +913,7 @@ export default function App() {
                   recipes={recipes}
                   onRecipeSelect={handleRecipeSelect}
                   onShoppingChanged={refreshShopping}
+                  onCooked={refreshInventory}
                   showToast={showToast}
                 />
               )}

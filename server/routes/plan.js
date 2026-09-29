@@ -13,6 +13,7 @@ import { Router } from 'express';
 import { db } from '../db/index.js';
 import { loadWeek, computeShortfall, expiringHints, SLOTS, isValidDate } from '../lib/plan.js';
 import { guessSection } from './shopping.js';
+import { logCookAndDecrement } from '../lib/cook.js';
 
 const router = Router();
 
@@ -75,6 +76,39 @@ router.delete('/:id', (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Plan entry not found' });
     db.prepare('DELETE FROM meal_plan_entry WHERE id = ?').run(existing.id);
     res.json({ deleted: true, ...loadWeek(db, existing.plan_date) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/plan/:id/cooked - log the planned meal as cooked (decrements pantry) and link it
+router.post('/:id/cooked', (req, res) => {
+  try {
+    const entry = db.prepare(`
+      SELECT e.*, r.servings AS recipe_servings FROM meal_plan_entry e JOIN recipe r ON r.id = e.recipe_id WHERE e.id = ?
+    `).get(req.params.id);
+    if (!entry) return res.status(404).json({ error: 'Plan entry not found' });
+    if (entry.cooked_log_id) return res.status(409).json({ error: 'This meal is already marked as cooked' });
+
+    const { rating = null, notes = null } = req.body || {};
+    const recipeServings = Number(entry.recipe_servings) > 0 ? Number(entry.recipe_servings) : 1;
+    const planned = Number(entry.servings) > 0 ? Number(entry.servings) : recipeServings;
+    const result = logCookAndDecrement(db, entry.recipe_id, { multiplier: planned / recipeServings, rating, notes });
+    db.prepare("UPDATE meal_plan_entry SET cooked_log_id = ?, updated_at = datetime('now') WHERE id = ?").run(result.cook_log_id, entry.id);
+    res.json({ ...result, week: loadWeek(db, entry.plan_date) });
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/plan/:id/cooked - unlink the cook (the cook log and pantry deduction stay)
+router.delete('/:id/cooked', (req, res) => {
+  try {
+    const entry = db.prepare('SELECT id, plan_date, cooked_log_id FROM meal_plan_entry WHERE id = ?').get(req.params.id);
+    if (!entry) return res.status(404).json({ error: 'Plan entry not found' });
+    db.prepare("UPDATE meal_plan_entry SET cooked_log_id = NULL, updated_at = datetime('now') WHERE id = ?").run(entry.id);
+    res.json({ unlinked: !!entry.cooked_log_id, ...loadWeek(db, entry.plan_date) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

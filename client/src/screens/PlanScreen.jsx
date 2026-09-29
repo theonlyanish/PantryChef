@@ -7,7 +7,9 @@ import {
   updatePlanEntry,
   deletePlanEntry,
   fetchPlanShortfall,
-  addPlanShortfallToShopping
+  addPlanShortfallToShopping,
+  markPlanEntryCooked,
+  unmarkPlanEntryCooked
 } from '../lib/api';
 
 const SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
@@ -25,7 +27,7 @@ const rangeLabel = (start, end) => `${dayNum(start)} to ${dayNum(end)}`;
 // ============================
 // SCREEN: Weekly plan
 // ============================
-const PlanScreen = ({ recipes = [], onRecipeSelect, onShoppingChanged, showToast }) => {
+const PlanScreen = ({ recipes = [], onRecipeSelect, onShoppingChanged, onCooked, showToast }) => {
   const [start, setStart] = useState(null); // null = this week (server default)
   const [week, setWeek] = useState(null);
   const [shortfall, setShortfall] = useState(null);
@@ -113,6 +115,26 @@ const PlanScreen = ({ recipes = [], onRecipeSelect, onShoppingChanged, showToast
     }
   };
 
+  const handleCooked = async (entry) => {
+    setBusy(entry.id);
+    try {
+      if (entry.cooked_log_id) {
+        applyWeek(await unmarkPlanEntryCooked(entry.id));
+        showToast('success', 'Unmarked. The pantry deduction and cook log are kept.');
+      } else {
+        const r = await markPlanEntryCooked(entry.id);
+        applyWeek(r.week);
+        const n = r.decremented?.length || 0;
+        showToast('success', n ? `Logged. ${n} pantry item(s) deducted.` : 'Logged. Nothing in the pantry to deduct.');
+        if (onCooked) onCooked();
+      }
+    } catch (e) {
+      showToast('error', e.message);
+    } finally {
+      setBusy('');
+    }
+  };
+
   const handleShop = async () => {
     setBusy('shop');
     try {
@@ -191,8 +213,13 @@ const PlanScreen = ({ recipes = [], onRecipeSelect, onShoppingChanged, showToast
 
               <div className="mt-3 flex-1 space-y-2">
                 {day.entries.map(entry => (
-                  <div key={entry.id} className="rounded-2xl border border-slate-200/70 bg-white px-3 py-2.5">
-                    <p className="text-[9px] font-black uppercase tracking-[0.18em] text-slate-400">{SLOT_LABEL[entry.slot]}</p>
+                  <div key={entry.id} className={`rounded-2xl border px-3 py-2.5 ${entry.cooked_log_id ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200/70 bg-white'}`}>
+                    <div className="flex items-center justify-between">
+                      <p className="text-[9px] font-black uppercase tracking-[0.18em] text-slate-400">{SLOT_LABEL[entry.slot]}</p>
+                      {entry.cooked_log_id && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.14em] text-emerald-700">Cooked</span>
+                      )}
+                    </div>
                     <button onClick={() => onRecipeSelect({ id: entry.recipe_id })} className="mt-0.5 block w-full text-left text-sm font-black leading-tight text-slate-900 hover:text-teal-700">
                       {entry.recipe_title}
                     </button>
@@ -221,6 +248,14 @@ const PlanScreen = ({ recipes = [], onRecipeSelect, onShoppingChanged, showToast
                         serves
                       </label>
                       <span className="flex items-center gap-0.5">
+                        <IconBtn
+                          title={entry.cooked_log_id ? 'Unmark cooked' : 'Mark as cooked (logs it and deducts the pantry)'}
+                          onClick={() => handleCooked(entry)}
+                          disabled={busy === entry.id}
+                          active={!!entry.cooked_log_id}
+                        >
+                          <Icons.Check size={12} />
+                        </IconBtn>
                         <IconBtn title="Earlier" onClick={() => handleMove(entry, -1)} disabled={busy === entry.id || day.date === week.start}>‹</IconBtn>
                         <IconBtn title="Later" onClick={() => handleMove(entry, 1)} disabled={busy === entry.id || day.date === week.end}>›</IconBtn>
                         <IconBtn title="Remove" onClick={() => handleRemove(entry)} disabled={busy === entry.id} danger>×</IconBtn>
@@ -386,10 +421,14 @@ const Stat = ({ label, value, tone = 'default' }) => (
   </div>
 );
 
-const IconBtn = ({ children, onClick, title, disabled, danger }) => (
+const IconBtn = ({ children, onClick, title, disabled, danger, active }) => (
   <button
     type="button" onClick={onClick} title={title} disabled={disabled}
-    className={`h-6 w-6 rounded-lg text-sm font-black leading-none transition-colors disabled:opacity-30 ${danger ? 'text-slate-400 hover:bg-rose-50 hover:text-rose-600' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-800'}`}
+    className={`flex h-6 w-6 items-center justify-center rounded-lg text-sm font-black leading-none transition-colors disabled:opacity-30 ${
+      active ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
+        : danger ? 'text-slate-400 hover:bg-rose-50 hover:text-rose-600'
+          : 'text-slate-400 hover:bg-slate-100 hover:text-slate-800'
+    }`}
   >
     {children}
   </button>

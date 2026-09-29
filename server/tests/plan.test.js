@@ -149,3 +149,46 @@ test('plan CRUD, week totals, shortfall, shopping add and hints', async () => {
     server.close();
   }
 });
+
+test('marking a planned meal cooked logs the cook, decrements pantry by planned servings, and links it', async () => {
+  const { db, server, base } = await startApp();
+  const { insertRecipeWithChildren } = await import('../lib/recipes_store.js');
+  try {
+    const recipeId = insertRecipeWithChildren(db, {
+      title: 'Cooked plan pasta', servings: 2,
+      ingredients: [{ raw_text: '200g pasta', food_item_name: 'pasta', quantity: 200, unit_ucum: 'g' }],
+      steps: [{ text: 'Boil.' }]
+    });
+    const pasta = db.prepare("SELECT id FROM food_item WHERE canonical_name = 'pasta'").get();
+    db.prepare(`INSERT INTO inventory_batch (id, food_item_id, location, quantity, unit_ucum, state, archived)
+                VALUES (?, ?, 'pantry', 1000, 'g', 'unopened', 0)`).run(randomUUID(), pasta.id);
+
+    const monday = weekStart('2026-09-30');
+    // Plan for 4 servings = 2x the recipe -> 400 g pasta.
+    const created = await post(base, '/api/plan', { plan_date: monday, slot: 'dinner', recipe_id: recipeId, servings: 4 }).then(json);
+
+    let res = await post(base, `/api/plan/${created.id}/cooked`, { rating: 5 });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.ok(body.cook_log_id);
+    assert.equal(body.servings_made, 4);
+    assert.equal(body.decremented[0].amount, 400);
+    assert.equal(body.week.days[0].entries[0].cooked_log_id, body.cook_log_id);
+
+    const remaining = db.prepare('SELECT quantity FROM inventory_batch WHERE food_item_id = ?').get(pasta.id).quantity;
+    assert.equal(remaining, 600);
+    const log = db.prepare('SELECT rating, servings_made FROM cook_log WHERE id = ?').get(body.cook_log_id);
+    assert.equal(log.rating, 5);
+    assert.equal(log.servings_made, 4);
+
+    // Second mark is refused; unlink clears the link but keeps the cook log.
+    assert.equal((await post(base, `/api/plan/${created.id}/cooked`, {})).status, 409);
+    res = await fetch(`${base}/api/plan/${created.id}/cooked`, { method: 'DELETE' });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).days[0].entries[0].cooked_log_id, null);
+    assert.equal(db.prepare('SELECT COUNT(*) c FROM cook_log').get().c, 1);
+    assert.equal((await post(base, '/api/plan/nope/cooked', {})).status, 404);
+  } finally {
+    server.close();
+  }
+});

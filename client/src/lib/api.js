@@ -438,3 +438,11 @@ export async function addPlanShortfallToShopping(start) {
   const q = start ? `?start=${encodeURIComponent(start)}` : '';
   return planJson(await apiFetch(`${API_BASE}/plan/shopping/add${q}`, { method: 'POST', body: '{}' }), 'Failed to add to shopping list');
 }
+
+export async function markPlanEntryCooked(id, body = {}) {
+  return planJson(await apiFetch(`${API_BASE}/plan/${id}/cooked`, { method: 'POST', body: JSON.stringify(body) }), 'Failed to mark as cooked');
+}
+
+export async function unmarkPlanEntryCooked(id) {
+  return planJson(await apiFetch(`${API_BASE}/plan/${id}/cooked`, { method: 'DELETE' }), 'Failed to undo');
+}
