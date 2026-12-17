@@ -108,5 +108,9 @@
   "license": "MIT",
   "allowScripts": {
     "electron@45.8.1": true
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "semver@~7.7.0": "^7.8.6"
   }
 }
