@@ -6,8 +6,11 @@ $root = Split-Path -Parent $PSScriptRoot
 $runner = Join-Path $root 'scripts\run-server.ps1'
 $taskName = 'PantryChef Server'
 
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-  -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`"" `
+# Launch through 'conhost --headless' so no console window is created at all.
+# Plain 'powershell -WindowStyle Hidden' is not enough when Windows Terminal is the
+# default terminal: it opens an empty Terminal window that stays on screen.
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' `
+  -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`"" `
   -WorkingDirectory $root
 
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME

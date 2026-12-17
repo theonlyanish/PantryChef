@@ -165,8 +165,14 @@ A per-user scheduled task keeps the server running without an open terminal. It 
 `scripts/run-server.ps1` hidden at logon, which restarts Node if it ever exits and writes
 output to `data/logs/server.log`.
 
+The task starts the script through `conhost.exe --headless`, so no console window is
+created. Plain `powershell -WindowStyle Hidden` is not enough when Windows Terminal is the
+default terminal app: it leaves an empty Terminal window open for as long as the server
+runs. If you registered the task before this change and see that window at logon, run the
+register command below again.
+
 ```powershell
-# Register (or re-register after moving the project)
+# Register (or re-register after moving the project or updating the scripts)
 powershell -ExecutionPolicy Bypass -File scripts/install-autostart.ps1
 
 # Start it right now without logging out
@@ -178,5 +184,6 @@ Unregister-ScheduledTask -TaskName 'PantryChef Server' -Confirm:$false
 ```
 
 After pulling code changes, run `npm run build` and then stop and start the task so the
-server picks up the new build. Do not also run `npm start` manually while the task is
-running; both would compete for port 3000.
+server picks up the new build. Stopping the task stops Node within a couple of seconds,
+and starting it also replaces any server left over from an earlier start. Do not also run
+`npm start` manually while the task is running; both would compete for port 3000.
