@@ -1,0 +1,67 @@
+# Dependabot: one grouped pull request per folder instead of one per package.
+# - Security fixes are grouped per folder and arrive as soon as they're found.
+# - Minor and patch updates are grouped per folder, once a week.
+# - Major version bumps are skipped: upgrade those deliberately (they can break
+#   things). Security fixes that need a major bump are skipped too, but still
+#   show up as alerts in the Security tab.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      root-security:
+        applies-to: security-updates
+        patterns: ['*']
+      root-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /client
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      client-security:
+        applies-to: security-updates
+        patterns: ['*']
+      client-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /server
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      server-security:
+        applies-to: security-updates
+        patterns: ['*']
+      server-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ['*']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
