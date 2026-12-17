@@ -4,8 +4,8 @@ How to run PantryChef in development and production.
 
 ## Prerequisites
 
-- **Node.js** 20 or later
-- **Anthropic API key** (optional; required for AI recipe generation)
+- **Node.js** 22.13 or later (for the built-in `node:sqlite` module)
+- **AI (optional)**: [Ollama](https://ollama.com) for recipe drafts; an Anthropic API key or an Ollama vision model for photo and receipt scanning. Everything else works without AI.
 
 ## First-Time Setup
 
@@ -21,9 +21,11 @@ npm run db:init
 # macOS/Linux: cp .env.example .env
 ```
 
-Edit `.env` and set:
+Edit `.env` to choose AI backends (optional):
 ```env
-ANTHROPIC_API_KEY=sk-ant-...
+AI_PROVIDER=ollama           # recipe drafts: ollama or anthropic
+AI_VISION_PROVIDER=anthropic # photo/receipt scanning: ollama or anthropic
+ANTHROPIC_API_KEY=           # only needed when a provider is anthropic
 ```
 
 ## Development Mode
@@ -84,7 +86,12 @@ npm run db:migrate
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ANTHROPIC_API_KEY` | Claude API key for recipe generation | — |
+| `AI_PROVIDER` | Backend for recipe drafts (`ollama` or `anthropic`) | `ollama` |
+| `AI_VISION_PROVIDER` | Backend for photo/receipt scanning | `anthropic` |
+| `ANTHROPIC_API_KEY` | Claude API key, needed when a provider is `anthropic` | — |
+| `OLLAMA_URL` | Ollama server URL | `http://127.0.0.1:11434` |
+| `HOST` | Bind address | `127.0.0.1` |
+| `API_TOKEN` | When set, every `/api` request must send this token | — |
 | `PORT` | Server port | 3000 |
 | `DATABASE_PATH` | SQLite database file path | `./data/pantry.sqlite` |
 
@@ -92,7 +99,7 @@ npm run db:migrate
 
 - **Port in use**: Set `PORT=3001` (or another port) before running.
 - **API unreachable**: Ensure the server started; check for errors in the terminal.
-- **AI generation fails**: Verify `ANTHROPIC_API_KEY` is set and valid in `.env`.
+- **AI generation fails**: With Ollama, check it is running and the model is pulled (`ollama pull qwen3:4b`). With Claude, check `ANTHROPIC_API_KEY` in `.env`.
 
 ## Mobile Access (phone on the same Wi-Fi)
 

@@ -1,68 +1,92 @@
 # PantryChef
 
-Personal kitchen intelligence app for single-user local-first pantry and recipe workflows.
+A local-first kitchen app for one person: track what's in the pantry, see what you can cook right now, and plan the week around what's about to expire.
+
+Everything runs on your own machine against a single SQLite file. It works with no internet connection. "Cookable Now" is plain, rule-based scoring over your pantry and recipe library. AI is an optional extra for drafting recipes and reading photos, and anything it produces is editable.
+
+![Home: expiry queue and what's ready to cook](docs/screenshots/home.png)
+
+| Cookable Now | Pantry |
+|---|---|
+| ![Recipes ranked by pantry coverage, with missing ingredients](docs/screenshots/engine.png) | ![Batch-aware inventory with expiry status](docs/screenshots/pantry.png) |
+
+![Weekly plan with expiry hints](docs/screenshots/plan.png)
+
+## Features
+
+- **Pantry inventory.** Quick add with sensible unit defaults, batch-level tracking, fridge/pantry/freezer locations and expiry status.
+- **Recipe library.** Full-text search (SQLite FTS), import from a URL or pasted text, normalized ingredients that keep the original line for reference.
+- **Cookable Now.** Recipes scored by pantry coverage, with a boost for ingredients expiring soon, the missing ingredients listed, and an optional protein ranking.
+- **Nutrition.** Macros worked out from a bundled reference table, with per-ingredient overrides, nutrition-panel scanning and protein history from your cook log.
+- **Weekly plan and shopping.** Plan meals, get a shopping list of what the plan needs minus what you have, and get suggestions for using up items before they expire.
+- **Photo and receipt scanning.** A vision model reads a photo of your shelves or a receipt, and you review the results before anything is added.
+- **Runs anywhere you need it.** Installable PWA for your phone, Electron desktop app, and an optional Windows autostart script. Backup and restore are built in.
 
 ## Stack
-- Desktop: Electron
-- Frontend: React + Vite
-- Backend: Express
-- Database: Native SQLite (`node:sqlite`)
-- AI: Claude API (`claude-sonnet-4`)
 
-## Quick Start
+| Layer | Tech |
+|---|---|
+| Frontend | React 18, Vite, Tailwind |
+| Backend | Node.js, Express |
+| Database | SQLite via Node's built-in `node:sqlite`, auto-migrating |
+| Desktop | Electron |
+| AI (optional) | [Ollama](https://ollama.com) locally for recipe drafts; Claude API or an Ollama vision model for scanning |
+
+## Quick start
+
+Requires Node.js 22.13 or newer (for the built-in `node:sqlite` module).
+
 ```bash
-npm run setup
-npm run db:init
-npm run dev
+npm run setup     # install root, client and server dependencies
+npm run db:init   # create data/pantry.sqlite
+npm run dev       # API on :3000, UI on :5173
 ```
 
-- API: `http://localhost:3000`
-- Frontend: `http://localhost:5173`
+Open http://localhost:5173.
 
-## Environment
-Copy `.env.example` to `.env` and set:
+### AI configuration (optional)
+
+Copy `.env.example` to `.env`. By default, recipe drafting uses a local Ollama model and photo scanning uses Claude:
+
 ```env
-ANTHROPIC_API_KEY=sk-ant-...
+AI_PROVIDER=ollama           # recipe drafts: ollama or anthropic
+AI_VISION_PROVIDER=anthropic # photo/receipt scanning: ollama or anthropic
+ANTHROPIC_API_KEY=           # only needed when a provider is set to anthropic
 ```
 
-## Key Endpoints
-### Pantry
-- `GET /api/pantry/items`
-- `POST /api/pantry/items`
-- `PATCH /api/pantry/items/:id`
-- `DELETE /api/pantry/items/:id`
-- `GET /api/pantry/batches`
-- `POST /api/pantry/batches`
-- `PATCH /api/pantry/batches/:id`
-- `POST /api/pantry/quick-add`
-- `GET /api/pantry/expiring-soon?days=7`
+The pantry, library, Cookable Now, nutrition and planning all work without any AI configured.
 
-### Recipes
-- `GET /api/recipes`
-- `GET /api/recipes/search?q=...`
-- `GET /api/recipes/:id`
-- `GET /api/recipes/:id/cookability`
-- `POST /api/recipes`
-- `PATCH /api/recipes/:id`
-- `DELETE /api/recipes/:id`
-- `POST /api/recipes/import/url`
-- `POST /api/recipes/import/paste`
+### Tests
 
-### Generate
-- `GET /api/generate/cookable-now`
-- `POST /api/generate/draft`
-- `POST /api/generate/recipes` (backward-compatible alias)
+```bash
+npm test
+```
+
+## Security note
+
+The server binds to `127.0.0.1` by default. If you expose it on your network (`HOST=0.0.0.0`), set `API_TOKEN` in `.env` so every `/api` request needs that token. See [docs/RUN_INSTRUCTIONS.md](docs/RUN_INSTRUCTIONS.md) for HTTPS and phone access through Tailscale.
 
 ## Documentation
 
-- [docs/RUN_INSTRUCTIONS.md](docs/RUN_INSTRUCTIONS.md) — Run the app
-- [docs/BUILD_SETUP.md](docs/BUILD_SETUP.md) — Build & setup
-- [docs/FUTURE_IMPROVEMENTS.md](docs/FUTURE_IMPROVEMENTS.md) — Planned features
-- [docs/PROGRESS.md](docs/PROGRESS.md) — Current progress
-- [docs/TECH_INFRA.md](docs/TECH_INFRA.md) — Tech infrastructure
+- [Run instructions](docs/RUN_INSTRUCTIONS.md): development, production, Electron, remote access
+- [User guide](docs/USER_GUIDE.md)
+- [Build setup](docs/BUILD_SETUP.md)
+- [Tech infrastructure](docs/TECH_INFRA.md)
+- [Progress](docs/PROGRESS.md) and [future improvements](docs/FUTURE_IMPROVEMENTS.md)
+- Product requirements: [PRD v2](docs/PRD_V2_EXTRACTED.md), [compliance matrix](docs/PRD_V2_COMPLIANCE_MATRIX.md), [acceptance checklist](docs/PRD_V2_ACCEPTANCE_CHECKLIST.md)
 
-## PRD v2 Docs
-- `AGENTS.md`
-- `docs/PRD_V2_EXTRACTED.md`
-- `docs/PRD_V2_COMPLIANCE_MATRIX.md`
-- `docs/PRD_V2_ACCEPTANCE_CHECKLIST.md`
+## API overview
+
+All routes are under `/api`.
+
+| Area | Main routes |
+|---|---|
+| Pantry | `GET/POST /pantry/items`, `GET/POST /pantry/batches`, `POST /pantry/quick-add`, `GET /pantry/expiring-soon?days=7` |
+| Recipes | `GET /recipes`, `GET /recipes/search?q=`, `GET /recipes/:id/cookability`, `POST /recipes/import/url`, `POST /recipes/import/paste` |
+| Generate | `GET /generate/cookable-now`, `POST /generate/draft` |
+| Plan and shopping | `/plan`, `/shopping` |
+| Other | `/nutrition`, `/vision`, `/backup`, `/preferences` |
+
+## License
+
+[MIT](LICENSE)
