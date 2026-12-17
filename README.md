@@ -1,5 +1,7 @@
 # PantryChef
 
+[![CI](https://github.com/theonlyanish/PantryChef/actions/workflows/ci.yml/badge.svg)](https://github.com/theonlyanish/PantryChef/actions/workflows/ci.yml)
+
 A local-first kitchen app for one person: track what's in the pantry, see what you can cook right now, and plan the week around what's about to expire.
 
 Everything runs on your own machine against a single SQLite file. It works with no internet connection. "Cookable Now" is plain, rule-based scoring over your pantry and recipe library. AI is an optional extra for drafting recipes and reading photos, and anything it produces is editable.
