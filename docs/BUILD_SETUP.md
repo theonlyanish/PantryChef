@@ -61,6 +61,21 @@ Creates `data/pantry.sqlite` with the schema from `server/db/schema.sql`.
 
 Run `npm run setup` before building so `server/node_modules` and `client/node_modules` exist. See [RUN_INSTRUCTIONS.md](RUN_INSTRUCTIONS.md#electron-desktop-app) for how the two modes behave.
 
+## Releasing
+
+Releases are built on GitHub by [.github/workflows/release.yml](../.github/workflows/release.yml), not on your machine.
+
+1. Bump `version` in `package.json` (for example `0.1.1`) and commit.
+2. Tag that commit and push the tag:
+   ```bash
+   git tag v0.1.1
+   git push origin v0.1.1
+   ```
+3. The workflow runs the server tests, builds `PantryChef Setup 0.1.1.exe` and `PantryChef 0.1.1.exe`, and attaches them to a **draft** release with notes generated from the commits.
+4. On GitHub, edit the draft's notes and click **Publish release**.
+
+The workflow fails if the tag doesn't match `package.json` (`v` + version). If a release for the tag already exists, it replaces that release's installers instead of creating a new one. To test a build without releasing, run the workflow from the Actions tab: the installers are saved as a workflow artifact.
+
 ## Platform Notes
 
 ### Windows

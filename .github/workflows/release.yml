@@ -1,0 +1,87 @@
+name: Release
+
+# Push a tag like v0.1.1 to build the Windows installers and attach them to a
+# draft GitHub release (review the notes, then publish it). The tag must match
+# "version" in package.json.
+#
+# Run it from the Actions tab instead to build the installers as a workflow
+# artifact without touching any release.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows installers
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+            server/package-lock.json
+
+      - name: Read version
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Check tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "v${{ steps.version.outputs.version }}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${{ steps.version.outputs.version }}. Bump \"version\" in package.json, commit, and tag that commit as v<version>."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix server --omit=dev
+          npm ci --prefix client
+
+      - name: Run server tests
+        run: npm test
+
+      - name: Build installers
+        run: npm run electron:build:win -- --publish never
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PantryChef-${{ steps.version.outputs.version }}-windows
+          path: |
+            dist-electron/PantryChef Setup ${{ steps.version.outputs.version }}.exe
+            dist-electron/PantryChef ${{ steps.version.outputs.version }}.exe
+          if-no-files-found: error
+
+      - name: Attach to draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          files=("dist-electron/PantryChef Setup ${VERSION}.exe" "dist-electron/PantryChef ${VERSION}.exe")
+          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+            # A release for this tag already exists (for example, made by hand): replace its installers.
+            gh release upload "${GITHUB_REF_NAME}" "${files[@]}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "${files[@]}" \
+              --draft --generate-notes --title "PantryChef ${GITHUB_REF_NAME}"
+          fi
