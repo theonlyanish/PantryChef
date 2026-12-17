@@ -65,7 +65,7 @@
     }
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.13.0"
   },
   "keywords": [
     "pantry",
@@ -75,5 +75,8 @@
     "claude"
   ],
   "author": "",
-  "license": "MIT"
+  "license": "MIT",
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
 }
