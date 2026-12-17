@@ -704,7 +704,7 @@ export default function App() {
       {scannerOpen && (
         <PhotoScanner
           onClose={() => setScannerOpen(false)}
-          onAdded={refreshInventory}
+          onAdded={async () => { await refreshInventory(); refreshShopping(); }}
           showToast={showToast}
         />
       )}

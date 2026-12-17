@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Icons } from './icons';
-import { scanPhoto, scanReceipt, quickAdd } from '../lib/api';
+import { scanPhoto, scanReceipt, quickAddBatch } from '../lib/api';
 
 const todayPlusDays = (days) => {
   const d = new Date();
@@ -108,15 +108,27 @@ const PhotoScanner = ({ onClose, onAdded, showToast }) => {
     if (!selected.length) return;
     setScanLoading(true);
     try {
-      let addedCount = 0;
-      for (const row of selected) {
-        await quickAdd(row.name.trim(), row.tier || 'staple', row.location || null, row.expiry_date || null, {
+      const isReceipt = scanMode === 'receipt';
+      // One transaction for the whole review table: either everything lands or nothing does.
+      // Receipt adds carry today's purchase date and tick matching shopping-list lines.
+      const result = await quickAddBatch(
+        selected.map(row => ({
+          name: row.name.trim(),
+          tier: row.tier || 'staple',
+          location: row.location || null,
           quantity: Number(row.quantity) || 1,
-          unit_ucum: row.unit || '{count}'
-        });
-        addedCount++;
-      }
-      showToast('success', `${addedCount} item${addedCount === 1 ? '' : 's'} added to pantry`);
+          unit_ucum: row.unit || '{count}',
+          expiry_date: row.expiry_date || null
+        })),
+        {
+          source: isReceipt ? 'receipt_scan' : 'vision_scan',
+          purchase_date: isReceipt ? todayPlusDays(0) : null,
+          tick_shopping: isReceipt
+        }
+      );
+      const addedCount = result.added_count || 0;
+      const ticked = result.ticked_count || 0;
+      showToast('success', `${addedCount} item${addedCount === 1 ? '' : 's'} added to pantry${ticked ? `, ${ticked} ticked off the shopping list` : ''}`);
       setRows(null);
       onClose();
       await onAdded();

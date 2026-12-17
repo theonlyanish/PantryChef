@@ -477,3 +477,17 @@ export async function linkIngredient(recipeId, ingredientId, foodItemName) {
   if (!res.ok) throw new Error(data.error || 'Link failed');
   return data;
 }
+
+/**
+ * Add several pantry items in one transaction (used by the scanner review step).
+ * opts: { source, purchase_date, tick_shopping }
+ */
+export async function quickAddBatch(items, opts = {}) {
+  const res = await apiFetch(`${API_BASE}/pantry/quick-add/batch`, {
+    method: 'POST',
+    body: JSON.stringify({ items, ...opts })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Batch add failed');
+  return data;
+}

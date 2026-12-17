@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'crypto';
 import { Router } from 'express';
-import { db } from '../db/index.js';
+import { db, runInTransaction } from '../db/index.js';
 import {
   amountToQuantityLevel,
   categoryIdToTier,
@@ -18,6 +18,8 @@ import {
 import { normalizeCanonical } from '../db/migrate_v2.js';
 import { normalizeUcum } from '../lib/ucum.js';
 import { inferDefaultUnit } from '../lib/nutrition.js';
+
+const TIERS_ALLOWED = ['staple', 'fridge', 'occasional', 'rare'];
 
 const router = Router();
 
@@ -475,6 +477,77 @@ router.post('/quick-add', (req, res) => {
     });
   } catch (err) {
     console.error('[PantryRoute] quick-add error', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/pantry/quick-add/batch - add several items in one transaction
+// Body: { items: [{ name, tier?, location?, quantity?, unit_ucum?, expiry_date? }],
+//         source?: 'receipt_scan' | 'vision_scan' | 'quick_add', purchase_date?: 'YYYY-MM-DD',
+//         tick_shopping?: boolean }
+// With tick_shopping, unchecked shopping-list lines whose name (or food item) matches an
+// added item are marked bought WITHOUT creating a second batch.
+router.post('/quick-add/batch', (req, res) => {
+  try {
+    const body = req.body || {};
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (!items.length) return res.status(400).json({ error: 'items must be a non-empty array' });
+    if (items.length > 200) return res.status(400).json({ error: 'at most 200 items per batch' });
+    const source = ['receipt_scan', 'vision_scan', 'quick_add', 'manual'].includes(body.source) ? body.source : 'quick_add';
+    const purchaseDate = body.purchase_date && /^\d{4}-\d{2}-\d{2}$/.test(body.purchase_date) ? body.purchase_date : null;
+    const tickShopping = Boolean(body.tick_shopping);
+
+    const invalid = items.map((it, i) => (!it || !String(it.name || '').trim() ? i : -1)).filter((i) => i >= 0);
+    if (invalid.length) return res.status(400).json({ error: `items at positions ${invalid.join(', ')} are missing a name` });
+
+    const insertBatch = db.prepare(`
+      INSERT INTO inventory_batch (
+        id, food_item_id, location, sub_location, quantity, unit_ucum, state,
+        purchase_date, expiry_date, expiry_confidence, last_purchased_date, source, archived, created_at, updated_at
+      )
+      VALUES (?, ?, ?, NULL, ?, ?, 'unopened', ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'))
+    `);
+    const findShopping = db.prepare(`
+      SELECT id, name FROM shopping_item
+      WHERE checked = 0 AND (food_item_id = ? OR lower(name) = lower(?))
+    `);
+    const tick = db.prepare("UPDATE shopping_item SET checked = 1, updated_at = datetime('now') WHERE id = ?");
+
+    const result = runInTransaction(db, () => {
+      const added = [];
+      const ticked = [];
+      for (const it of items) {
+        const name = String(it.name).trim();
+        const tier = TIERS_ALLOWED.includes(it.tier) ? it.tier : 'staple';
+        const inferred = inferDefaultUnit(db, name);
+        const unitProvided = it.unit_ucum != null && String(it.unit_ucum).trim() !== '';
+        const quantityProvided = it.quantity != null && it.quantity !== '';
+        const unit = unitProvided ? it.unit_ucum : inferred.unit_ucum;
+        const quantity = quantityProvided ? Number(it.quantity) || 1 : (unitProvided ? 1 : inferred.default_quantity);
+        const location = ['pantry', 'fridge', 'freezer'].includes(it.location) ? it.location : tierToDefaultLocation(tier);
+        const expiry = it.expiry_date && /^\d{4}-\d{2}-\d{2}$/.test(it.expiry_date) ? it.expiry_date : null;
+
+        const foodItemId = ensureFoodItem(name, tier, null, unit);
+        const batchId = randomUUID();
+        insertBatch.run(
+          batchId, foodItemId, location, quantity, normalizeUcum(unit),
+          purchaseDate, expiry, expiry ? 85 : 0, purchaseDate, source
+        );
+        added.push({ id: batchId, food_item_id: foodItemId, name, quantity, unit_ucum: normalizeUcum(unit), location, expiry_date: expiry });
+
+        if (tickShopping) {
+          for (const row of findShopping.all(foodItemId, name)) {
+            tick.run(row.id);
+            ticked.push({ id: row.id, name: row.name });
+          }
+        }
+      }
+      return { added, ticked };
+    });
+
+    res.status(201).json({ added_count: result.added.length, ticked_count: result.ticked.length, ...result });
+  } catch (err) {
+    console.error('[PantryRoute] quick-add batch error', err);
     res.status(500).json({ error: err.message });
   }
 });
