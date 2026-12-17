@@ -8,3 +8,12 @@ Thumbs.db
 *.log
 app-config.json
 dist-electron/
+
+# Internal planning and AI working docs (kept locally, not published)
+AGENTS.md
+docs/PRD_V2_*.md
+docs/FUTURE_IMPROVEMENTS.md
+docs/PROGRESS.md
+ANALYSIS_*.md
+CLIENT_REFACTOR_BRIEF.md
+.claude/settings.json

@@ -72,8 +72,6 @@ The server binds to `127.0.0.1` by default. If you expose it on your network (`H
 - [User guide](docs/USER_GUIDE.md)
 - [Build setup](docs/BUILD_SETUP.md)
 - [Tech infrastructure](docs/TECH_INFRA.md)
-- [Progress](docs/PROGRESS.md) and [future improvements](docs/FUTURE_IMPROVEMENTS.md)
-- Product requirements: [PRD v2](docs/PRD_V2_EXTRACTED.md), [compliance matrix](docs/PRD_V2_COMPLIANCE_MATRIX.md), [acceptance checklist](docs/PRD_V2_ACCEPTANCE_CHECKLIST.md)
 
 ## API overview
 
