@@ -34,7 +34,14 @@ Everything runs on your own machine against a single SQLite file. It works with 
 | Desktop | Electron |
 | AI (optional) | [Ollama](https://ollama.com) locally for recipe drafts; Claude API or an Ollama vision model for scanning |
 
-## Quick start
+## Install on Windows
+
+Download `PantryChef Setup <version>.exe` (installer) or `PantryChef <version>.exe` (portable, no install) from [Releases](https://github.com/theonlyanish/PantryChef/releases). The app has its own server built in, so you don't need Node.js.
+
+- The builds aren't code-signed, so Windows SmartScreen may warn you on first launch. Choose **More info → Run anyway**.
+- Your data and settings are stored in `%APPDATA%\PantryChef`: `pantry.sqlite` is the database, `.env` holds the AI settings below, and `logs\server.log` is the server log.
+
+## Run from source
 
 Requires Node.js 22.13 or newer (for the built-in `node:sqlite` module).
 

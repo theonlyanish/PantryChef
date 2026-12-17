@@ -15,18 +15,19 @@
     "start": "node server/index.js",
     "electron": "electron .",
     "electron:dev": "concurrently \"npm run dev:server\" \"wait-on http://localhost:5173 && electron .\"",
-    "electron:build": "npm run build:client && node scripts/write-app-config.js && electron-builder",
-    "electron:build:win": "npm run build:client && node scripts/write-app-config.js && electron-builder --win",
-    "electron:build:mac": "npm run build:client && node scripts/write-app-config.js && electron-builder --mac",
-    "electron:build:linux": "npm run build:client && node scripts/write-app-config.js && electron-builder --linux",
+    "electron:build": "npm run build:client && electron-builder",
+    "electron:build:win": "npm run build:client && electron-builder --win",
+    "electron:build:mac": "npm run build:client && electron-builder --mac",
+    "electron:build:linux": "npm run build:client && electron-builder --linux",
     "db:init": "node server/db/init.js",
     "db:migrate": "node server/db/migrate.js",
-    "test": "cd server && npm test"
+    "test": "cd server && npm test",
+    "electron:build:win:local": "npm run build:client && node scripts/write-app-config.js && electron-builder --win -c.extraResources=app-config.json"
   },
   "devDependencies": {
-    "electron-builder": "^26.18.0",
-    "electron": "^42.11.16",
     "concurrently": "^9.2.5",
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
     "wait-on": "^8.0.1"
   },
   "build": {
@@ -36,15 +37,14 @@
       "output": "dist-electron"
     },
     "files": [
-      "main.js",
-      "app-config.json"
+      "main.js"
     ],
     "win": {
       "target": [
         "nsis",
         "portable"
       ],
-      "signAndEditExecutable": false
+      "signExecutable": false
     },
     "mac": {
       "target": [
@@ -62,7 +62,37 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "PantryChef"
-    }
+    },
+    "icon": "client/public/icons/icon-512.png",
+    "extraResources": [
+      {
+        "from": "server",
+        "to": "server",
+        "filter": [
+          "**/*",
+          "!node_modules/**",
+          "!tests/**",
+          "!data/**",
+          "!.env",
+          "!*.sqlite*"
+        ]
+      },
+      {
+        "from": "server/node_modules",
+        "to": "server/node_modules",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "client/dist",
+        "to": "client/dist"
+      },
+      {
+        "from": ".env.example",
+        "to": "env.example"
+      }
+    ]
   },
   "engines": {
     "node": ">=22.13.0"
@@ -74,9 +104,9 @@
     "ai",
     "claude"
   ],
-  "author": "",
+  "author": "theonlyanish",
   "license": "MIT",
   "allowScripts": {
-    "electron@33.4.11": true
+    "electron@45.8.1": true
   }
 }

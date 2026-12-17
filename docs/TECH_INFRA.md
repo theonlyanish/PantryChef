@@ -48,7 +48,7 @@ Technical architecture and infrastructure for PantryChef.
 1. **Pantry data**: Stored in SQLite locally. No cloud sync.
 2. **Recipe generation**: Pantry state sent to Claude; structured recipes returned.
 3. **Web access**: Same server, reachable via LAN IP or localhost.
-4. **Desktop**: Electron starts the server and loads the web UI.
+4. **Desktop**: Electron starts the server (bundled with the app, or from the project folder) and loads the web UI.
 
 ## Database
 

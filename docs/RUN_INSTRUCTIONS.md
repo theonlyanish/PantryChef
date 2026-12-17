@@ -62,15 +62,27 @@ Access at http://localhost:3000 (serves both API and static React app).
 
 ## Electron Desktop App
 
-```bash
-# Build first
-npm run build
+The desktop app runs in one of two modes.
 
-# Launch Electron (loads http://localhost:3000)
-npm run electron
+**Bundled (release builds).** The installer carries the server, its dependencies and the built client, and runs the server with Electron's own Node. Nothing else needs to be installed.
+
+```bash
+npm run setup                # once: installs client and server dependencies to bundle
+npm run electron:build:win   # dist-electron/PantryChef Setup <version>.exe and a portable .exe
 ```
 
-> **Note**: Electron starts the server process and opens a window. Ensure port 3000 is free.
+- Data and settings live in `%APPDATA%\PantryChef` (`pantry.sqlite`, `.env`, `logs\server.log`). On first run, `.env` is created from `.env.example`.
+- The server listens on `127.0.0.1:47833`. If that port is taken it uses a free one, and it stops when the window closes.
+
+**Project (your own checkout).** The window points at this folder's server and `data\pantry.sqlite`, so it shares data with the autostart server.
+
+```bash
+npm run build
+npm run electron                   # run from the repo
+npm run electron:build:win:local   # or build an .exe tied to this folder
+```
+
+It reuses a server already on port 3000, otherwise starts the "PantryChef Server" scheduled task, and otherwise runs `node server/index.js` itself. Set `PANTRY_HOME` to point a build at a different checkout.
 
 ## Database Commands
 

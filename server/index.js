@@ -57,8 +57,9 @@ app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-// Serve static React build in production
-const clientBuild = join(process.cwd(), 'client', 'dist');
+// Serve static React build in production. The packaged desktop app points
+// PANTRY_CLIENT_DIST at the copy bundled in its resources folder.
+const clientBuild = process.env.PANTRY_CLIENT_DIST || join(process.cwd(), 'client', 'dist');
 if (existsSync(clientBuild)) {
   app.use(express.static(clientBuild));
   app.get('*', (req, res) => {

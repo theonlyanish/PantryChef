@@ -55,10 +55,11 @@ Creates `data/pantry.sqlite` with the schema from `server/db/schema.sql`.
 
 ## Build for Electron
 
-1. Build the client: `npm run build`
-2. Run Electron: `npm run electron`
+- `npm run electron:build:win`: self-contained installer and portable `.exe` in `dist-electron/`. The server (with its `node_modules`), `client/dist` and `.env.example` are copied into the app's resources folder, and the server runs on Electron's built-in Node 24.
+- `npm run electron:build:win:local`: personal build that opens this checkout's server and database instead.
+- `npm run electron`: run from the repo without packaging (needs `npm run build` first).
 
-Electron loads the built app from `http://localhost:3000` (server must be running; it starts automatically).
+Run `npm run setup` before building so `server/node_modules` and `client/node_modules` exist. See [RUN_INSTRUCTIONS.md](RUN_INSTRUCTIONS.md#electron-desktop-app) for how the two modes behave.
 
 ## Platform Notes
 
